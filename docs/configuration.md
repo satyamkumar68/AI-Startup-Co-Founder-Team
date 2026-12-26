@@ -1,8 +1,8 @@
 ## ⚙️ Configuration & Environment Variables
 
-Configure application settings in your `.env` file:
+The [environment template](../.env.example) selects OpenRouter, GPT-4o and Gemini for the critic. The table below shows an **alternative local configuration**. Put these settings in an untracked `.env` file.
 
-| Variable | Default Value | Description |
+| Variable | Example value | Description |
 |:---|:---|:---|
 | `LLM_PROVIDER` | `ollama` | Provider selection: `ollama`, `openrouter`, `openai`, `gemini`, `anthropic` |
 | `MODEL_DEFAULT` | `qwen2.5-coder:1.5b` | Model used for primary agents (Market Analyst, PM, Architect, Pitch) |

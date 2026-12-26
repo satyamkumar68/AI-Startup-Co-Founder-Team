@@ -31,7 +31,17 @@ The diagram summarizes the main stages. The [workflow implementation](backend/ap
 
 ## Run locally
 
-Install Python 3.11, Node.js 22.12+ and Ollama. From the repository root, copy `.env.example` to `.env`, choose the Ollama provider and pull the configured model. With the default local model, use the following commands in an activated virtual environment.
+Install Python 3.11, Node.js 22.12+ and Ollama. From the repository root, copy `.env.example` to `.env`, choose the Ollama provider and pull the configured model. 
+
+For local inference, override the cloud settings in the copied [.env.example](.env.example). Set all three values together.
+
+```dotenv
+LLM_PROVIDER=ollama
+MODEL_DEFAULT=qwen2.5-coder:1.5b
+MODEL_CRITIC=qwen2.5-coder:1.5b
+```
+
+Start Ollama and run these commands in an activated Python virtual environment.
 
 ```sh
 ollama pull qwen2.5-coder:1.5b

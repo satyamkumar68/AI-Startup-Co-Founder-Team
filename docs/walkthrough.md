@@ -1,4 +1,10 @@
-## 📋 Prerequisites
+# Setup options
+
+[Local model settings](configuration.md) · [Back to the project](../README.md)
+
+The environment template selects cloud models. For a local run, set the provider and both model names before starting any service.
+
+## Prerequisites
 
 Ensure your development environment meets the following requirements:
 
