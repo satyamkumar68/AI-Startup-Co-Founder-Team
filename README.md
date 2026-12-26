@@ -1,19 +1,100 @@
-# 🚀 AI Startup Co-Founder Team
-### *Autonomous Multi-Agent Venture Engine*
+# AI Startup Co-Founder Team
 
-[![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-18-61DAFB.svg)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178C6.svg)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-5+-646CFF.svg)](https://vitejs.dev/)
-[![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-FF6F00.svg)](https://langchain-ai.github.io/langgraph/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
-[![Tests](https://img.shields.io/badge/Tests-86%20Passed-brightgreen.svg)](tests/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+Explore a startup idea with five AI agents. Compare their market research, product decisions and financial assumptions, then review the resulting plan in the web app.
 
-An institutional-grade, multi-agent AI co-founder platform that transforms a **single-line startup idea** into a complete, investor-ready venture package: **Market Sizing (TAM/SAM/SOM)** with cited sources, **Product Requirements Document (PRD)** with scoped MVP boundaries, **Technical Architecture & Itemized Cloud Cost Estimate** with verified Mermaid diagrams, and a **16:9 Pitch Deck** validated through **peer debate protocols** and strict **CEO rubric quality gates**.
+**Try it locally** — Open the quick start below. For a closer look at the design, expand the technical reference to compare sequential runs with peer debate.
+
+## 📋 Prerequisites
+
+Ensure your development environment meets the following requirements:
+
+1. **Python**: `3.11`, `3.12`, or `3.14` (`python --version`)
+2. **Node.js**: `18.0` or higher & `npm` (`node --version`)
+3. **LLM Provider (Choose at least one)**:
+   - **Local / Free (Zero API Cost)**: [Ollama](https://ollama.com/) installed and running locally with `qwen2.5-coder:1.5b` or `qwen3:4b`.
+   - **Cloud Provider**: Valid API key for OpenRouter, OpenAI, Google Gemini, or Anthropic.
 
 ---
+
+## 🚀 Quick Start Guide
+
+### Option 1: One-Click Startup (Windows)
+
+The repository includes an instant development launcher:
+
+```cmd
+start_dev.bat
+```
+
+This batch script automatically:
+1. Validates Python and Node.js dependencies.
+2. Creates and activates a virtual environment if needed.
+3. Launches the **FastAPI Backend** on `http://127.0.0.1:8000`.
+4. Launches the **Vite React Frontend** on `http://localhost:5173`.
+
+---
+
+### Option 2: Step-by-Step Manual Setup
+
+#### 1. Clone Repository & Setup Environment
+```bash
+git clone https://github.com/satyamkumar68/AI-Startup-Co-Founder-Team.git
+cd "AI-Startup-Co-Founder-Team"
+
+# Copy example environment configuration
+copy .env.example .env     # Windows
+# cp .env.example .env      # macOS/Linux
+```
+
+#### 2. Start the Backend API
+```bash
+# Create and activate Python virtual environment
+python -m venv .venv
+.venv\Scripts\activate      # Windows
+# source .venv/bin/activate  # macOS/Linux
+
+# Install dependencies
+pip install -r backend/requirements.txt
+
+# Start FastAPI development server
+uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+* **Interactive API Documentation (Swagger)**: `http://127.0.0.1:8000/docs`
+* **Backend Health Check**: `http://127.0.0.1:8000/health`
+
+#### 3. Start the Frontend Dashboard
+In a second terminal:
+```bash
+cd frontend
+
+# Install npm packages
+npm install
+
+# Start Vite dev server
+npm run dev
+```
+* **Interactive Web Dashboard**: `http://localhost:5173`
+
+---
+
+### Option 3: Containerized Stack (Docker Compose)
+
+To spin up the complete production architecture with PostgreSQL, Redis, FastAPI backend, async worker, and React frontend served via Nginx:
+
+```bash
+docker compose up --build
+```
+
+Services exposed:
+- **Frontend SPA**: `http://localhost:3000`
+- **FastAPI Backend API**: `http://localhost:8000/docs`
+- **PostgreSQL Database**: `localhost:5432`
+- **Redis Cache**: `localhost:6379`
+
+---
+
+<details>
+<summary><strong>Technical reference, evaluation and troubleshooting</strong></summary>
 
 ## 📑 Table of Contents
 
@@ -250,95 +331,6 @@ flowchart TD
 | | Icons | Lucide React | Modern, lightweight iconography |
 | | Diagramming | Mermaid.js 11+ | Client-side diagram rendering with strict CSP |
 | **DevOps** | Containers | Docker & Compose | Multi-container setup (Postgres, Redis, API, Worker, Nginx) |
-
----
-
-## 📋 Prerequisites
-
-Ensure your development environment meets the following requirements:
-
-1. **Python**: `3.11`, `3.12`, or `3.14` (`python --version`)
-2. **Node.js**: `18.0` or higher & `npm` (`node --version`)
-3. **LLM Provider (Choose at least one)**:
-   - **Local / Free (Zero API Cost)**: [Ollama](https://ollama.com/) installed and running locally with `qwen2.5-coder:1.5b` or `qwen3:4b`.
-   - **Cloud Provider**: Valid API key for OpenRouter, OpenAI, Google Gemini, or Anthropic.
-
----
-
-## 🚀 Quick Start Guide
-
-### Option 1: One-Click Startup (Windows)
-
-The repository includes an instant development launcher:
-
-```cmd
-start_dev.bat
-```
-
-This batch script automatically:
-1. Validates Python and Node.js dependencies.
-2. Creates and activates a virtual environment if needed.
-3. Launches the **FastAPI Backend** on `http://127.0.0.1:8000`.
-4. Launches the **Vite React Frontend** on `http://localhost:5173`.
-
----
-
-### Option 2: Step-by-Step Manual Setup
-
-#### 1. Clone Repository & Setup Environment
-```bash
-git clone https://github.com/your-username/ai-startup-co-founder-team.git
-cd "ai-startup-co-founder-team"
-
-# Copy example environment configuration
-copy .env.example .env     # Windows
-# cp .env.example .env      # macOS/Linux
-```
-
-#### 2. Start the Backend API
-```bash
-# Create and activate Python virtual environment
-python -m venv .venv
-.venv\Scripts\activate      # Windows
-# source .venv/bin/activate  # macOS/Linux
-
-# Install dependencies
-pip install -r backend/requirements.txt
-
-# Start FastAPI development server
-uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-* **Interactive API Documentation (Swagger)**: `http://127.0.0.1:8000/docs`
-* **Backend Health Check**: `http://127.0.0.1:8000/health`
-
-#### 3. Start the Frontend Dashboard
-In a second terminal:
-```bash
-cd frontend
-
-# Install npm packages
-npm install
-
-# Start Vite dev server
-npm run dev
-```
-* **Interactive Web Dashboard**: `http://localhost:5173`
-
----
-
-### Option 3: Containerized Stack (Docker Compose)
-
-To spin up the complete production architecture with PostgreSQL, Redis, FastAPI backend, async worker, and React frontend served via Nginx:
-
-```bash
-docker compose up --build
-```
-
-Services exposed:
-- **Frontend SPA**: `http://localhost:3000`
-- **FastAPI Backend API**: `http://localhost:8000/docs`
-- **PostgreSQL Database**: `localhost:5432`
-- **Redis Cache**: `localhost:6379`
 
 ---
 
@@ -701,3 +693,6 @@ Key architectural capabilities, engineering patterns, and verification metrics o
 This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for complete details.
 
 Built with ❤️ for founders, builders, and venture innovators worldwide.
+
+
+</details>
