@@ -1,8 +1,13 @@
+![AI Startup Co-Founder Team](docs/cover.svg)
+
 # AI Startup Co-Founder Team
 
 [![CI](https://github.com/satyamkumar68/AI-Startup-Co-Founder-Team/actions/workflows/ci.yml/badge.svg)](https://github.com/satyamkumar68/AI-Startup-Co-Founder-Team/actions/workflows/ci.yml)
 
 [Local setup](#run-locally-with-inference) · [Architecture](#how-a-run-works) · [Validation](docs/VALIDATION.md) · [Roadmap](plan.md) · [Contributing](CONTRIBUTING.md)
+
+
+![Startup planning workspace from the local React build](docs/workspace.jpg)
 
 Which assumption should a founder test before building an MVP? This project takes a startup idea, drafts a market assessment and shows the evidence gaps alongside an editable financial scenario. Longer runs add product requirements, technical architecture, a cost estimate and a pitch.
 
@@ -20,6 +25,19 @@ Expand **Test market size and break-even**. Change price or reach and compare an
 | Quick | With search off, one compact opportunity hypothesis, three risks and a buyer experiment. With search on, a market draft and evidence audit. |
 | Standard (default) | Separate local analyst, product manager, architect and pitch writer calls. Four critic gates and a peer debate when enabled. |
 | Deep | Uses the full team. In local-only mode it shares Standard’s offline evidence limits. Online retrieval is a separate opt-in configuration. |
+
+## Follow a decision
+
+The [dental receptionist example](examples/01_b2b_saas_dental_receptionist.json) starts with a proposal to handle calls and book appointments. Trace one requirement, calendar integration, from the product brief into the technical plan. Then check whether the pitch acknowledges the integration work.
+
+| Stage | What to inspect |
+| --- | --- |
+| Market analyst | Which claims have a source? Which are assumptions? |
+| Product manager | Which user actions belong in the first release? |
+| Technical architect | Which external services could delay delivery? |
+| Pitch writer | Does the pitch match the proposed scope? |
+| CEO critic | Which outputs need revision or human review? |
+
 
 ## Run locally with inference
 
@@ -123,3 +141,7 @@ Ideas, options, graph state, excerpts and reports persist in the database until 
 Before hosting, set production authentication and a stable private JWT secret, restrict origins, rehearse migrations and restore, and test tenant separation and spending controls. The disposable database and cache drill still needs to be repeated with the intended deployment configuration. The default dispatcher uses local tasks and SQL reconciliation. Redis availability alone does not provide distributed event delivery. The [implementation plan](plan.md) tracks remaining release requirements.
 
 [MIT license](LICENSE)
+
+## Further reading
+
+[Setup options](docs/walkthrough.md) · [Configuration](docs/configuration.md) · [REST and WebSocket API](docs/api.md) · [Troubleshooting](docs/troubleshooting.md) · [Design decisions](docs/DECISIONS.md) · [License](LICENSE)
