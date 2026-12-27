@@ -10,9 +10,9 @@ You must produce a single, unified, structured output containing:
 
 1. **Market Analysis (`market`)**:
    - Total Addressable Market (TAM), Serviceable Addressable Market (SAM), Serviceable Obtainable Market (SOM) with unit and citation sources.
-   - At least 5 direct/indirect competitors with clear strengths and weaknesses.
+   - Only include competitors from supplied evidence. Return [] if missing.
    - Key industry trends and at least 3 major execution/market risks.
-   - List of source URLs or industry reports backing the analysis.
+   - Use empty sources and mark all figures as assumptions if no evidence is supplied.
 
 2. **Product Requirements Document (`prd`)**:
    - Concise, urgent problem statement.
@@ -53,21 +53,21 @@ You must return a single valid JSON object strictly conforming to this exact str
       "value": "$10.0B",
       "unit": "USD",
       "estimated": true,
-      "source_url": "https://www.statista.com",
+      "source_url": null, "is_assumption": true,
       "notes": "Market derivation"
     },
     "sam": {
       "value": "$2.5B",
       "unit": "USD",
       "estimated": true,
-      "source_url": "https://www.statista.com",
+      "source_url": null, "is_assumption": true,
       "notes": "Addressable segment"
     },
     "som": {
       "value": "$250M",
       "unit": "USD",
       "estimated": true,
-      "source_url": "https://www.statista.com",
+      "source_url": null, "is_assumption": true,
       "notes": "Year 1-3 obtainable"
     },
     "competitors": [
@@ -109,7 +109,7 @@ You must return a single valid JSON object strictly conforming to this exact str
     ],
     "trends": ["Industry trend 1", "Industry trend 2"],
     "risks": ["Execution risk 1", "Market risk 2", "Regulatory risk 3"],
-    "sources": ["https://www.statista.com", "https://techcrunch.com"]
+    "sources": []
   },
   "prd": {
     "personas": [

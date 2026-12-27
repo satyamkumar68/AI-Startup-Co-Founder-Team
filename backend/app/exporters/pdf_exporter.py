@@ -1,4 +1,5 @@
 import os
+import re
 import logging
 from typing import Dict, Any, List
 
@@ -9,10 +10,11 @@ from xml.sax.saxutils import escape as xml_escape
 
 
 def _safe_str(val: Any) -> str:
-    """Escape XML entities to prevent ReportLab parsing crashes (CWE-20) and SSRF (CWE-918)."""
+    """Strip XML control chars and escape entities to prevent ReportLab parsing crashes (CWE-20)."""
     if val is None:
         return "N/A"
-    return xml_escape(str(val))
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(val))
+    return xml_escape(cleaned)
 
 
 class PDFExporter:
@@ -157,7 +159,7 @@ class PDFExporter:
         stack_items = [_safe_str(f"{s.get('category')}: {s.get('technology')}") for s in arch.get("stack", []) if s.get('technology')]
         if stack_items:
             story.append(Paragraph(f"<b>Stack Choices:</b> {', '.join(stack_items)}", body_style))
-        monthly_cost = arch.get("monthly_cost_estimate", {}).get("total_usd", 0.0)
+        monthly_cost = arch.get("monthly_cost_estimate", {}).get("total_usd")
         try:
             cost_str = f"${float(monthly_cost):.2f}/mo"
         except (ValueError, TypeError):
@@ -165,14 +167,51 @@ class PDFExporter:
         story.append(Paragraph(f"<b>Monthly Infrastructure Cost:</b> {cost_str}", body_style))
         story.append(Spacer(1, 10))
 
-        # 6. Pitch Deck Summary
+        # 6. Pitch Deck Overview (render all slides with bullets)
         story.append(Paragraph("5. Pitch Deck Overview", h2_style))
-        for slide in pitch.get("slides", [])[:6]:  # Highlights of first 6 slides
+        for slide in pitch.get("slides", []):
             s_num = _safe_str(slide.get('slide_number'))
             s_title = _safe_str(slide.get('title'))
             story.append(Paragraph(f"<b>Slide {s_num}:</b> {s_title}", body_style))
+            for b in (slide.get("bullets") or [])[:5]:
+                story.append(Paragraph(f"&nbsp;&nbsp;&bull; {_safe_str(b)}", body_style))
 
+        if (market.get("research") or {}).get("contrary_case"):
+            pilot = [market.get("experiment"), market["research"]["contrary_case"],
+                     *prd.get("success_metrics", []), *market["research"].get("unknowns", [])]
+            story.append(Paragraph("6. Proposed pilot and open questions", h2_style))
+            for value in pilot:
+                if value:
+                    story.append(Paragraph(_safe_str(value), body_style))
+        else:
+            # 7. Talk to Humans Validation Kit & Day 1-30 Checklist
+            from backend.app.exporters.markdown_exporter import build_validation_kit
+            kit = build_validation_kit(state)
+            story.append(Spacer(1, 10))
+            story.append(Paragraph("6. Talk to Humans Validation Kit & Day 1-30 Checklist", h2_style))
+            story.append(Paragraph("<b>Customer Discovery Questions:</b>", body_style))
+            for q in kit["interview_questions"]:
+                story.append(Paragraph(f"&bull; {_safe_str(q)}", body_style))
+            story.append(Paragraph(f"<b>Cold Outreach DM:</b> {_safe_str(kit['cold_outreach_dm'])}", body_style))
+            story.append(Paragraph(
+                f"<b>Landing Page Hero:</b> {_safe_str(kit['landing_page_copy']['headline'])} &mdash; {_safe_str(kit['landing_page_copy']['cta'])}",
+                body_style
+            ))
+            story.append(Paragraph("<b>Day 1-30 Action Checklist:</b>", body_style))
+            for item in kit["day_1_to_30_checklist"]:
+                story.append(Paragraph(f"[ ] {_safe_str(item)}", body_style))
+
+        audit = state.get("fact_check") or state.get("verification") or {}
+        if audit.get("audit_records"):
+            story.append(Paragraph("<b>Evidence review</b>", body_style))
+            for row in audit["audit_records"]:
+                story.append(Paragraph(_safe_str(" | ".join(str(row.get(k, "")) for k in
+                    ("claim_id", "claim", "value", "status", "source", "date", "evidence_id"))), body_style))
+        if audit.get("evidence"):
+            from .evidence import source_text
+            story.append(Paragraph("<b>Source material (user notes and snippets are unverified)</b>", body_style))
+            for source in source_text(audit):
+                story.append(Paragraph(_safe_str(source), body_style))
         # Build document
         doc.build(story)
-        return output_path
         return output_path

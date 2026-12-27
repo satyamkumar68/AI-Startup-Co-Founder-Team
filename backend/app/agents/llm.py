@@ -38,6 +38,8 @@ class LLMResponse:
         self.low_confidence = low_confidence
         self.schema_repairs = schema_repairs
         self.fallback_count = fallback_count
+        self.repair_ms = 0
+        self.validation_ms = 0
 
 
 def extract_json_from_text(text: str) -> str:
@@ -76,15 +78,17 @@ class MultiProviderLLM:
         model: Optional[str] = None,
         timeout: float = 120.0,
         fallback_models: Optional[List[str]] = None,
-        on_switch_callback: Optional[Any] = None
+        on_switch_callback: Optional[Any] = None,
+        api_key_override: Optional[str] = None,
     ):
+        self.api_key_override = (api_key_override or "").strip() or None
         raw_model = (model or settings.MODEL_DEFAULT).strip()
         raw_provider = (provider or "").strip().lower()
 
         # Auto-detect provider if model prefix is supplied (e.g. 'ollama:qwen3:4b' or 'openrouter/...')
         if raw_model.startswith("ollama:") or raw_model.startswith("ollama/"):
             self.provider = "ollama"
-            self.model = raw_model.split(":", 1)[-1].split("/", 1)[-1]
+            self.model = raw_model[7:]
         elif raw_model.startswith("openrouter/"):
             self.provider = "openrouter"
             self.model = raw_model.replace("openrouter/", "", 1)
@@ -104,19 +108,17 @@ class MultiProviderLLM:
         else:
             self.timeout = timeout
 
-        self.fallback_models = list(fallback_models) if fallback_models else self._default_fallbacks()
+        self.fallback_models = list(fallback_models) if fallback_models is not None else self._default_fallbacks()
         self.on_switch_callback = on_switch_callback
         self.fallback_count: int = 0
+        self._visited_models: set = set()  # prevent ping-pong failover loops
+        self._visited_models.add(f"{self.provider}:{self.model}")
+        self._max_failovers: int = 6  # hard ceiling on model switches per LLM instance
 
     def _default_fallbacks(self) -> List[str]:
         """Provide automatic fallback models if primary model fails."""
         if self.provider == "ollama":
             fallbacks = ["ollama:qwen2.5-coder:1.5b", "ollama:qwen3:4b"]
-            if settings.OPENROUTER_API_KEY and len(settings.OPENROUTER_API_KEY.strip()) > 10:
-                fallbacks.extend([
-                    "openrouter/meta-llama/llama-3.3-70b-instruct:free",
-                    "openrouter/google/gemini-2.0-flash-exp:free"
-                ])
             return fallbacks
         else:
             fallbacks = [
@@ -131,12 +133,19 @@ class MultiProviderLLM:
         import asyncio
         if not self.fallback_models:
             return False
+        if self.fallback_count >= self._max_failovers:
+            logger.error(f"Max failover ceiling ({self._max_failovers}) reached. Stopping.")
+            return False
 
         def _norm(name: str) -> str:
             return name.replace("openrouter/", "").replace("openrouter:", "").replace("ollama:", "").replace("ollama/", "").strip().lower()
 
         cur_norm = _norm(self.model)
-        candidates = [m for m in self.fallback_models if _norm(m) != cur_norm]
+        candidates = [m for m in self.fallback_models if _norm(m) != cur_norm and f"{_norm(m)}" not in {_norm(v.split(':',1)[-1]) for v in self._visited_models}]
+
+        has_openrouter_key = bool((os.getenv("OPENROUTER_API_KEY") or settings.OPENROUTER_API_KEY or "").strip())
+        if not has_openrouter_key and os.getenv("TESTING") != "true":
+            candidates = [m for m in candidates if not (m.startswith("openrouter/") or "openrouter" in m)]
 
         err_lower = str(error_reason).lower()
 
@@ -147,15 +156,10 @@ class MultiProviderLLM:
                 if not candidates:
                     candidates = ["ollama:qwen2.5-coder:1.5b"]
 
-        # If local Ollama connection refused, bypass Ollama models and fallback to cloud if key available
-        if any(term in err_lower for term in ["connecterror", "connection refused", "failed to connect", "11434", "target machine actively refused"]):
+        # If local Ollama connection refused or timed out on connect, only consider explicitly configured alternatives
+        if any(term in err_lower for term in ["connecterror", "connecttimeout", "connection refused", "failed to connect", "11434", "target machine actively refused"]):
             if self.provider == "ollama":
                 candidates = [m for m in candidates if not (m.startswith("ollama:") or "ollama" in m)]
-                if not candidates and settings.OPENROUTER_API_KEY and len(settings.OPENROUTER_API_KEY.strip()) > 10:
-                    candidates = [
-                        "openrouter/google/gemini-2.0-flash-exp:free",
-                        "openrouter/meta-llama/llama-3.3-70b-instruct:free"
-                    ]
 
         if not candidates:
             if self.provider != "ollama":
@@ -171,7 +175,7 @@ class MultiProviderLLM:
 
         if raw_model.startswith("ollama:") or raw_model.startswith("ollama/"):
             self.provider = "ollama"
-            self.model = raw_model.split(":", 1)[-1].split("/", 1)[-1]
+            self.model = raw_model[7:]
         elif raw_model.startswith("openrouter/"):
             self.provider = "openrouter"
             self.model = raw_model.replace("openrouter/", "", 1)
@@ -187,6 +191,7 @@ class MultiProviderLLM:
 
         self.fallback_count += 1
         new_desc = f"{self.provider}:{self.model}"
+        self._visited_models.add(new_desc)
         logger.warning(f"AUTOMATIC FAILOVER: Switching from '{old_desc}' to '{new_desc}' due to: {error_reason}")
 
         if self.on_switch_callback:
@@ -207,17 +212,24 @@ class MultiProviderLLM:
         except Exception:
             pass
 
+        def _bearer_header(api_key: str, label: str, env_hint: str) -> str:
+            if not api_key:
+                if (settings.ENVIRONMENT or "").lower() == "testing" and os.getenv("TESTING") == "true":
+                    return "Bearer test-placeholder-key"
+                raise ValueError(f"{label} API key is required but not configured. Set {env_hint}.")
+            return f"Bearer {api_key}"
+
         if self.provider == "openrouter":
             url = "https://openrouter.ai/api/v1/chat/completions"
+            fallback_key = (os.getenv("LLM_API_KEY") or settings.LLM_API_KEY or "") if settings.LLM_PROVIDER == "openrouter" else ""
             api_key = (
-                os.getenv("OPENROUTER_API_KEY")
+                self.api_key_override
+                or os.getenv("OPENROUTER_API_KEY")
                 or settings.OPENROUTER_API_KEY
-                or os.getenv("LLM_API_KEY")
-                or settings.LLM_API_KEY
-                or ""
+                or fallback_key
             ).strip()
 
-            auth_val = f"Bearer {api_key}" if api_key else "Bearer dev-key"
+            auth_val = _bearer_header(api_key, "OpenRouter", "OPENROUTER_API_KEY")
             headers = {
                 "Authorization": auth_val,
                 "HTTP-Referer": "https://github.com/satyam/ai-startup-co-founder",
@@ -237,15 +249,15 @@ class MultiProviderLLM:
 
         elif self.provider == "openai":
             url = "https://api.openai.com/v1/chat/completions"
+            fallback_key = (os.getenv("LLM_API_KEY") or settings.LLM_API_KEY or "") if settings.LLM_PROVIDER == "openai" else ""
             api_key = (
-                os.getenv("OPENAI_API_KEY")
+                self.api_key_override
+                or os.getenv("OPENAI_API_KEY")
                 or settings.OPENAI_API_KEY
-                or os.getenv("LLM_API_KEY")
-                or settings.LLM_API_KEY
-                or ""
+                or fallback_key
             ).strip()
 
-            auth_val = f"Bearer {api_key}" if api_key else "Bearer dev-key"
+            auth_val = _bearer_header(api_key, "OpenAI", "OPENAI_API_KEY")
             headers = {
                 "Authorization": auth_val,
                 "Content-Type": "application/json"
@@ -255,15 +267,15 @@ class MultiProviderLLM:
         elif self.provider == "gemini":
             # OpenAI-compatible endpoint for Google Gemini
             url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+            fallback_key = (os.getenv("LLM_API_KEY") or settings.LLM_API_KEY or "") if settings.LLM_PROVIDER == "gemini" else ""
             api_key = (
-                os.getenv("GEMINI_API_KEY")
+                self.api_key_override
+                or os.getenv("GEMINI_API_KEY")
                 or settings.GEMINI_API_KEY
-                or os.getenv("LLM_API_KEY")
-                or settings.LLM_API_KEY
-                or ""
+                or fallback_key
             ).strip()
 
-            auth_val = f"Bearer {api_key}" if api_key else "Bearer dev-key"
+            auth_val = _bearer_header(api_key, "Gemini", "GEMINI_API_KEY")
             headers = {
                 "Authorization": auth_val,
                 "Content-Type": "application/json"
@@ -296,23 +308,46 @@ class MultiProviderLLM:
         self,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        response_format_json: bool = False,
+        response_format_json: bool | dict = False,
     ) -> LLMResponse:
         """Execute raw text completion request against configured provider."""
+        if settings.LOCAL_ONLY and (self.provider != "ollama" or "cloud" in self.model.lower()):
+            raise ValueError("Local mode requires an installed Ollama model")
         url, headers = self._get_api_url_and_headers()
+        if settings.LOCAL_ONLY and httpx.URL(url).host not in ("127.0.0.1", "localhost", "::1"):
+            raise ValueError("Local mode requires loopback Ollama")
         
         payload: Dict[str, Any] = {
             "model": self.model,
             "messages": messages,
-            "temperature": 0.3 if self.provider == "ollama" else temperature,
+            "temperature": temperature,
         }
 
         if self.provider == "ollama":
+            if self.model.startswith("qwen3:"):
+                payload["messages"] = [*messages[:-1], {**messages[-1], "content": messages[-1]["content"] + "\n/no_think"}]
             payload["frequency_penalty"] = 0.2
             payload["presence_penalty"] = 0.1
+            payload["keep_alive"] = "10m"
+            payload["options"] = {"num_predict": 2048, "num_ctx": 8192}
 
         if response_format_json and self.provider in ["openrouter", "openai", "ollama"]:
             payload["response_format"] = {"type": "json_object"}
+            if self.provider == "ollama" and isinstance(response_format_json, dict):
+                payload["response_format"] = {"type": "json_schema", "json_schema": response_format_json}
+                payload["max_tokens"] = {"LocalPitch": 3200, "LocalDesign": 1300, "LocalProduct": 1024,
+                                         "LocalResearch": 768, "OfflineScan": 384}.get(response_format_json["name"], 512)
+                payload["temperature"] = 0
+
+        native = self.provider == "ollama" and isinstance(response_format_json, dict) and self.model.startswith("qwen3:")
+        if native:
+            url = url.removesuffix("/v1/chat/completions") + "/api/chat"
+            payload = {
+                "model": self.model, "messages": messages, "format": response_format_json["schema"],
+                "stream": False, "think": False, "keep_alive": "10m",
+                "options": {"temperature": 0, "num_predict": payload["max_tokens"] if response_format_json["name"] != "OfflineScan" else 256,
+                            "num_ctx": 2048 if response_format_json["name"] == "OfflineScan" else 8192},
+            }
 
         timeout_cfg = httpx.Timeout(
             connect=20.0,
@@ -321,25 +356,26 @@ class MultiProviderLLM:
             pool=30.0
         )
 
-        async with httpx.AsyncClient(timeout=timeout_cfg) as client:
+        async with httpx.AsyncClient(timeout=timeout_cfg, trust_env=not settings.LOCAL_ONLY) as client:
             try:
                 response = await client.post(url, headers=headers, json=payload)
                 response.raise_for_status()
                 data = response.json()
             except httpx.HTTPError as err:
-                err_detail = ""
-                if hasattr(err, "response") and err.response is not None:
-                    try:
-                        err_detail = f" - Response: {err.response.text}"
-                    except Exception:
-                        pass
-                logger.error(f"LLM request error ({self.provider} - {self.model}): {err}{err_detail}")
-
-                switched = await self._switch_to_next_model(f"{err}{err_detail}")
+                err_name = type(err).__name__
+                status_code = getattr(getattr(err, "response", None), "status_code", None)
+                logger.error("LLM request failed (%s, %s, status=%s)", self.provider, err_name, status_code)
+                safe_reason = f"{err_name} (status={status_code})" if status_code is not None else err_name
+                switched = await self._switch_to_next_model(safe_reason)
                 if switched:
                     return await self.generate(messages, temperature, response_format_json)
                 raise
 
+        if native:
+            data = {"choices": [{"message": data["message"]}], "usage": {
+                "prompt_tokens": data.get("prompt_eval_count", 0),
+                "completion_tokens": data.get("eval_count", 0),
+            }}
         choice = data.get("choices", [{}])[0]
         content = choice.get("message", {}).get("content", "")
         
@@ -371,37 +407,49 @@ class MultiProviderLLM:
         If still failing, triggers automatic failover to alternative model.
         """
         # 1. Initial generation
-        response = await self.generate(messages, temperature=temperature, response_format_json=True)
+        response_format = True
+        if self.provider == "ollama" and (schema.__name__ in {"OfflineScan", "PeerCritique"} or schema.__module__ == "backend.app.agents.local_report"):
+            response_format = {"name": schema.__name__, "strict": True, "schema": schema.model_json_schema()}
+            if schema.__module__ == "backend.app.agents.local_report":
+                messages = [dict(messages[0], content=messages[0]["content"] +
+                    " Return JSON only. Use one concise sentence per string, under 20 words. Never repeat a phrase. "
+                    "Required fields: " + ", ".join(schema.model_fields)), *messages[1:]]
+        response = await self.generate(messages, temperature=temperature, response_format_json=response_format)
         raw_text = response.content
 
+        from time import perf_counter
+        validation_start = perf_counter()
         initial_error_msg = ""
         try:
             cleaned_json_str = extract_json_from_text(raw_text)
             parsed_data = json.loads(cleaned_json_str)
             validated_obj = schema.model_validate(parsed_data)
+            response.validation_ms = round((perf_counter() - validation_start) * 1000, 2)
             response.parsed = validated_obj
             response.schema_repairs = 0
             response.fallback_count = self.fallback_count
             return response
         except (json.JSONDecodeError, ValidationError) as initial_err:
-            initial_error_msg = str(initial_err)
-            logger.warning(f"Initial schema validation failed: {initial_err}. Triggering repair prompt...")
+            initial_error_msg = (str(initial_err.errors(include_input=False, include_url=False)) if isinstance(initial_err, ValidationError) else initial_err.msg)
+            logger.warning("Schema validation failed for %s. Requesting repair.", schema.__name__)
 
-        # 3. Repair retry (ADR-005: 1 repair attempt with error feedback)
+        # 3. Repair retry (ADR-005: 1 repair attempt with concise field error feedback)
         if max_retries > 0:
+            required_keys = list(schema.model_fields.keys())
             repair_prompt = (
-                f"Your previous output failed validation against the required JSON schema.\n"
-                f"Validation error:\n{initial_error_msg}\n\n"
-                f"Previous output:\n{raw_text}\n\n"
-                f"Schema requirement (JSON Schema):\n{json.dumps(schema.model_json_schema(), indent=2)}\n\n"
-                f"Please fix all errors and return ONLY a valid, raw JSON object matching the schema."
+                f"Your previous JSON failed schema validation.\n"
+                f"Validation errors:\n{initial_error_msg[:1200]}\n\n"
+                f"Required top-level JSON keys: {required_keys}\n"
+                f"Return ONLY a valid, raw JSON object fixing the errors above."
             )
             repair_messages = list(messages) + [
                 {"role": "assistant", "content": raw_text},
                 {"role": "user", "content": repair_prompt}
             ]
 
-            repair_response = await self.generate(repair_messages, temperature=0.1, response_format_json=True)
+            repair_start = perf_counter()
+            repair_response = await self.generate(repair_messages, temperature=0.1, response_format_json=response_format)
+            repair_response.repair_ms = round((perf_counter() - repair_start) * 1000, 2)
             repair_text = repair_response.content
 
             # Accumulate token metrics
@@ -414,21 +462,27 @@ class MultiProviderLLM:
                 cleaned_repair_json = extract_json_from_text(repair_text)
                 parsed_repair_data = json.loads(cleaned_repair_json)
                 validated_obj = schema.model_validate(parsed_repair_data)
+                repair_response.validation_ms = round((perf_counter() - validation_start) * 1000 - repair_response.repair_ms, 2)
                 repair_response.parsed = validated_obj
                 repair_response.schema_repairs = 1
                 repair_response.fallback_count = self.fallback_count
                 return repair_response
             except Exception as repair_err:
-                logger.error(f"Repair retry also failed validation: {repair_err}")
+                logger.error("Repair failed for %s (%s)", schema.__name__, type(repair_err).__name__)
 
                 # Automatically failover to next model in chain
-                switched = await self._switch_to_next_model(f"Schema validation failed: {repair_err}")
+                switched = await self._switch_to_next_model("Schema validation failed after repair retry")
                 if switched:
-                    return await self.generate_structured(messages, schema, temperature, max_retries)
+                    failover_resp = await self.generate_structured(messages, schema, temperature, max_retries)
+                    failover_resp.prompt_tokens += repair_response.prompt_tokens
+                    failover_resp.completion_tokens += repair_response.completion_tokens
+                    failover_resp.total_tokens += repair_response.total_tokens
+                    failover_resp.cost_usd += repair_response.cost_usd
+                    return failover_resp
 
                 repair_response.low_confidence = True
                 repair_response.fallback_count = self.fallback_count
-                raise ValueError(f"Failed to generate structured JSON output matching schema {schema.__name__}: {repair_err}")
+                raise ValueError(f"Failed to generate structured JSON output matching schema {schema.__name__}") from repair_err
 
         response.low_confidence = True
         response.fallback_count = self.fallback_count

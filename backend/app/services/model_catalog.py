@@ -89,15 +89,17 @@ class ModelCatalogService:
         ):
             return self._cached_data
 
-        free_openrouter = await self._fetch_openrouter_free_models()
+        free_openrouter = [] if settings.LOCAL_ONLY else (
+            await self._fetch_openrouter_free_models() or DEFAULT_FREE_OPENROUTER_MODELS)
         local_ollama = await self._fetch_ollama_models()
 
         catalog = {
-            "free_openrouter": free_openrouter or DEFAULT_FREE_OPENROUTER_MODELS,
-            "openrouter_free": free_openrouter or DEFAULT_FREE_OPENROUTER_MODELS,
+            "free_openrouter": free_openrouter,
+            "openrouter_free": free_openrouter,
             "local_ollama": local_ollama,
             "ollama_local": local_ollama,
-            "flagship": DEFAULT_FLAGSHIP_MODELS,
+            "flagship": [] if settings.LOCAL_ONLY else DEFAULT_FLAGSHIP_MODELS,
+            "local_only": settings.LOCAL_ONLY,
             "cached_at": now
         }
 
@@ -150,12 +152,14 @@ class ModelCatalogService:
         url = f"{base_url}/api/tags"
         local_list = []
         try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+            async with httpx.AsyncClient(timeout=3.0, trust_env=not settings.LOCAL_ONLY) as client:
                 resp = await client.get(url)
                 if resp.status_code == 200:
                     data = resp.json()
                     for m in data.get("models", []):
                         name = m.get("name", "")
+                        if settings.LOCAL_ONLY and (m.get("remote_host") or "cloud" in name.lower() or "embed" in name.lower()):
+                            continue
                         local_list.append({
                             "id": f"ollama:{name}",
                             "name": f"Local Ollama: {name}",

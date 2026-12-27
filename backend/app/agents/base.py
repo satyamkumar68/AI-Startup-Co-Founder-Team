@@ -22,7 +22,8 @@ class BaseAgent:
         model: Optional[str] = None,
         provider: Optional[str] = None,
         fallback_models: Optional[List[str]] = None,
-        on_switch_callback: Optional[Any] = None
+        on_switch_callback: Optional[Any] = None,
+        api_key_override: Optional[str] = None,
     ):
         self.name = name
         self.prompt_file = prompt_file
@@ -32,7 +33,8 @@ class BaseAgent:
             provider=self.provider,
             model=self.model,
             fallback_models=fallback_models,
-            on_switch_callback=on_switch_callback
+            on_switch_callback=on_switch_callback,
+            api_key_override=api_key_override,
         )
         self.system_prompt = self._load_prompt()
 
@@ -56,33 +58,36 @@ class BaseAgent:
         user_content: str,
         schema: Type[T],
         additional_messages: Optional[List[Dict[str, str]]] = None,
-        temperature: float = 0.2
+        temperature: float = 0.2,
+        system_override: Optional[str] = None,
     ) -> Tuple[T, Dict[str, Any]]:
         """Execute LLM call and return validated Pydantic model + execution metadata."""
         messages = [
-            {"role": "system", "content": self.system_prompt}
+            {"role": "system", "content": system_override or self.system_prompt}
         ]
         if additional_messages:
             messages.extend(additional_messages)
         messages.append({"role": "user", "content": user_content})
 
-        start_time = time.time()
+        start_time = time.perf_counter()
         response: LLMResponse = await self.llm.generate_structured(
             messages=messages,
             schema=schema,
             temperature=temperature
         )
-        latency_ms = int((time.time() - start_time) * 1000)
+        latency_ms = int((time.perf_counter() - start_time) * 1000)
 
         meta = {
             "agent": self.name,
             "model": response.model,
-            "provider": self.provider,
+            "provider": self.llm.provider,
             "tokens": response.total_tokens,
             "prompt_tokens": response.prompt_tokens,
             "completion_tokens": response.completion_tokens,
             "cost_usd": response.cost_usd,
             "latency_ms": latency_ms,
+            "validation_ms": getattr(response, "validation_ms", None),
+            "repair_ms": getattr(response, "repair_ms", None),
             "low_confidence": response.low_confidence,
             "schema_repairs": getattr(response, "schema_repairs", 0),
             "fallback_count": getattr(response, "fallback_count", 0)
