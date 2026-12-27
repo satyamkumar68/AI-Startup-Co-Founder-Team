@@ -1,0 +1,16 @@
+{"model": "qwen2.5-coder:1.5b", "stage": "fact_check", "timeout_s": 45.0, "status": "returned", "tokens": null, "repairs": null, "elapsed_s": 0.001}
+{"model": "qwen2.5-coder:1.5b", "stage": "review_market", "timeout_s": 45.0, "status": "returned", "tokens": 1174, "repairs": 0, "elapsed_s": 25.63}
+{"model": "qwen2.5-coder:1.5b", "stage": "product_manager", "timeout_s": 45.0, "status": "returned", "tokens": 1294, "repairs": 0, "elapsed_s": 43.019}
+{"model": "qwen2.5-coder:1.5b", "stage": "market_analyst", "timeout_s": 45.0, "status": "returned", "tokens": 1004, "repairs": 0, "elapsed_s": 36.201}
+{"model": "qwen2.5-coder:1.5b", "stage": "tech_architect", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.01}
+{"model": "qwen2.5-coder:1.5b", "stage": "pitch_writer", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.006}
+{"model": "qwen2.5-coder:1.5b", "stage": "debate_round", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.007}
+{"model": "qwen2.5-coder:1.5b", "stage": "single_agent", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.018}
+{"model": "qwen3:4b", "stage": "fact_check", "timeout_s": 45.0, "status": "returned", "tokens": null, "repairs": null, "elapsed_s": 0.0}
+{"model": "qwen3:4b", "stage": "review_market", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.006}
+{"model": "qwen3:4b", "stage": "product_manager", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.017}
+{"model": "qwen3:4b", "stage": "market_analyst", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.016}
+{"model": "qwen3:4b", "stage": "tech_architect", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.015}
+{"model": "qwen3:4b", "stage": "pitch_writer", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.003}
+{"model": "qwen3:4b", "stage": "debate_round", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.014}
+{"model": "qwen3:4b", "stage": "single_agent", "timeout_s": 45.0, "status": "TimeoutError", "elapsed_s": 45.015}

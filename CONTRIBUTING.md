@@ -17,20 +17,21 @@ Thank you for your interest in contributing to **AI Startup Co-Founder Team**! W
    copy .env.example .env     # Windows
    # cp .env.example .env      # macOS/Linux
    ```
-   *By default, the project runs locally with [Ollama](https://ollama.com/) with zero required API keys.*
+   The example includes cloud and PostgreSQL settings. For a free local setup, follow the [Ollama and SQLite instructions](README.md#run-locally-with-inference) instead of copying it.
 
 3. **Install Backend Dependencies**:
    ```bash
    python -m venv .venv
    .venv\Scripts\activate      # Windows
    # source .venv/bin/activate  # macOS/Linux
-   pip install -r backend/requirements.txt
+   pip install -r backend/requirements-dev.txt
    ```
 
 4. **Install Frontend Dependencies**:
    ```bash
    cd frontend
-   npm install
+   npm ci
+   cd ..
    ```
 
 ---
@@ -40,14 +41,13 @@ Thank you for your interest in contributing to **AI Startup Co-Founder Team**! W
 Before submitting a Pull Request, verify that all test suites pass:
 
 ```bash
-# Run unit test suite (45 tests)
-pytest tests/unit/ -v
-
-# Run API & WebSocket integration tests (12 tests)
-pytest tests/integration/test_api.py -v
-
-# Run frontend build check
-cd frontend && npm run build
+export DATABASE_URL='sqlite+aiosqlite:///:memory:'
+export DATABASE_SYNC_URL='sqlite:///:memory:'
+python -m pytest tests -q
+python -m eval.run_ablation --dataset eval/holdout-v1.jsonl --ideas 30 --offline
+npm --prefix frontend run lint
+node --test frontend/tests/*.test.mjs
+npm --prefix frontend run build
 ```
 
 ---
