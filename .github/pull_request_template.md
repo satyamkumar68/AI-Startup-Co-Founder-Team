@@ -16,11 +16,10 @@ Briefly describe what this PR does and the motivation behind it.
 - [ ] CEO Critic Agent / Rubric Gate
 - [ ] Peer Debate Engine
 - [ ] In-Memory Document Exporters (PDF, PPTX, MD, CSV)
-- [ ] React 18 Frontend / Deliverables Studio
+- [ ] React frontend / Deliverables Studio
 
 ## Checklist
 - [ ] My code adheres to the project's coding guidelines
-- [ ] I have executed all 45 unit tests (`pytest tests/unit/ -v`)
-- [ ] I have executed the 12 integration tests (`pytest tests/integration/test_api.py -v`)
-- [ ] The frontend builds cleanly (`npm run build`)
+- [ ] Backend unit and integration tests pass (`python -m pytest tests -q`)
+- [ ] Frontend lint, Node tests and production build pass
 - [ ] No secrets, `.env` files, or API keys are committed

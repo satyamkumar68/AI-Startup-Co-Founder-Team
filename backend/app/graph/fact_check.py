@@ -1,123 +1,117 @@
+"""Conservative claim inventory. Text overlap alone cannot establish entailment."""
 import re
-from typing import Dict, Any, List, Optional
-from datetime import datetime, timezone
+from decimal import Decimal
+
+
+def scoped_support(label, metric, cited, evidence):
+    """Only accept an explicit, fully scoped statement. Never infer facts from a snippet."""
+    fields = [metric.get(k) for k in ("segment", "geography", "period", "unit")]
+    if not all(isinstance(f, str) and f.strip() for f in fields):
+        return None
+    segment, geography, period, unit = [f.strip() for f in fields]
+    if unit not in ("USD", "INR", "GBP", "EUR") or not re.fullmatch(r"20\d{2}", period):
+        return None
+    factor = {"": 1, "k": 1000, "m": 10**6, "b": 10**9, "million": 10**6, "billion": 10**9}
+
+    def amount(text):
+        match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(k|m|b|million|billion)?", text.strip(), re.I)
+        if match:
+            return Decimal(match[1]) * factor[(match[2] or "").lower()]
+
+    claimed = amount(str(metric.get("value", "")).removeprefix(unit))
+    if claimed is None:
+        return None
+    # Match a declarative source line, excluding forecasts, qualifiers and unrelated figures.
+    pattern = re.compile(rf"{re.escape(segment)}\s+{label}\s+in\s+{re.escape(geography)}\s+"
+                         rf"for\s+{period}\s+(?:was|is)\s+{unit}\s+(.+?)\.?", re.I)
+    matched = False
+    conflict = False
+    for row in evidence.values():
+        if row.get("kind") != "page" or not row.get("retrieved_at"):
+            continue
+        for line in re.split(r"(?<=\.)\s+|\n", row.get("excerpt", "")):
+            match = pattern.fullmatch(line.strip())
+            if not match:
+                continue
+            observed = amount(match[1])
+            if observed is not None:
+                if observed != claimed:
+                    conflict = True
+                elif row == cited:
+                    matched = True
+    if conflict:
+        return "CONTRADICTED"
+    if matched:
+        return "VERIFIED SOURCE"
 
 
 class FactCheckEngine:
-    """Fact-Checking and Citation Verification Engine (AGENTS.md / SKILL Step 5).
-    
-    Scans generated venture deliverables (Market, PRD, Architecture, Pitch) to ensure:
-    - Every numerical market figure has a verified source_url or is labeled 'assumption'.
-    - Infrastructure costs reference pinned cloud pricing or are labeled 'estimate_unverified'.
-    - Appends a transparent 'Verification & Citations Appendix' to final deliverables.
-    """
-
-    def __init__(self):
-        pass
-
-    def verify(self, state: Dict[str, Any]) -> Dict[str, Any]:
-        """Perform comprehensive citation and source audit across all deliverables."""
+    def verify(self, state):
         market = state.get("market") or {}
-        arch = state.get("architecture") or {}
-        prd = state.get("prd") or {}
-        pitch = state.get("pitch") or {}
+        evidence = {r["url"]: r for r in state.get("evidence") or []}
+        records, flags = [], []
 
-        today_iso = datetime.now(timezone.utc).date().isoformat()
-        records: List[Dict[str, str]] = []
-        flagged_claims: List[str] = []
-
-        verified_count = 0
-        assumption_count = 0
-        unverified_count = 0
-
-        # 1. Audit Market Metrics (TAM / SAM / SOM)
-        for metric_name, label in [("tam", "Total Addressable Market (TAM)"),
-                                   ("sam", "Serviceable Addressable Market (SAM)"),
-                                   ("som", "Serviceable Obtainable Market (SOM)")]:
-            data = market.get(metric_name) or {}
-            val = str(data.get("value", "N/A"))
-            url = str(data.get("source_url") or "")
-            is_assumption = data.get("is_assumption", False)
-            retrieved_at = str(data.get("retrieved_at") or today_iso)
-
-            if url and url.startswith("http") and not ("example.com" in url):
-                status = "VERIFIED SOURCE"
-                verified_count += 1
-            elif is_assumption:
+        def record(label, value, url=None, assumed=False, metric=None):
+            source = evidence.get(url, {})
+            status = "UNGROUNDED CLAIM"
+            if assumed:
                 status = "EXPLICIT ASSUMPTION"
-                assumption_count += 1
-            else:
-                status = "UNGROUNDED CLAIM"
-                unverified_count += 1
-                flagged_claims.append(f"{label} figure '{val}' lacks a valid source URL and is not marked as an assumption.")
+            elif source and value not in (None, "", "Unknown"):
+                match = re.search(r"(?<!\w)" + re.escape(str(value)) + r"(?!\w)", source["excerpt"], re.I)
+                status = "TEXT MATCH · REVIEW SCOPE" if match else "SOURCE DOES NOT SHOW VALUE"
+                if metric:
+                    requested = str((state.get("options") or {}).get("geography") or "").strip()
+                    if requested and requested.casefold() != str(metric.get("geography")).strip().casefold():
+                        status = "GEOGRAPHY MISMATCH · REVIEW SCOPE"
+                    else:
+                        status = scoped_support(label, metric, source, evidence) or status
+            if not assumed and status != "VERIFIED SOURCE":
+                flags.append(f"{label} — {status}")
+            context = {k: (metric or {}).get(k) for k in ("segment", "geography", "period", "unit")}
+            records.append(dict(**context, claim_id=f"C{len(records) + 1}", claim=label, value=str(value), source=source.get("url", "—"),
+                                status=status, date=source.get("retrieved_at") or "—",
+                                evidence_id=source.get("id"), excerpt=source.get("excerpt", "")))
 
-            records.append({
-                "claim": label,
-                "value": val,
-                "source": url if url and url.startswith("http") else "None (Derived)",
-                "status": status,
-                "date": retrieved_at
-            })
+        for name in ("tam", "sam", "som"):
+            metric = market.get(name)
+            if metric:
+                record(name.upper(), metric.get("value", "Unknown"), metric.get("source_url"),
+                       metric.get("is_assumption") or metric.get("estimated"), metric)
+        for item in market.get("competitors", []):
+            record("Competitor", item.get("name", ""), item.get("url"))
+            if item.get("pricing"):
+                record("Competitor pricing", item["pricing"], item.get("url"))
+        cost = (state.get("architecture") or {}).get("monthly_cost_estimate") or {}
+        if cost.get("total_usd") is not None:
+            record("Monthly infrastructure (USD)", cost["total_usd"], assumed=True)
+        for key, amount in (cost.get("breakdown") or {}).items():
+            record(f"Infrastructure — {key}", amount, assumed=True)
 
-        # 2. Audit Infrastructure Cost Breakdown
-        cost_info = arch.get("monthly_cost_estimate") or {}
-        tot_cost = cost_info.get("total_usd", 0.0)
-        breakdown = cost_info.get("breakdown") or {}
-        cost_sources = cost_info.get("sources") or {}
-        is_cost_unverified = cost_info.get("estimate_unverified", False)
+        def scan(path, obj):
+            if isinstance(obj, dict):
+                for key, value in obj.items():
+                    scan(f"{path}.{key}", value)
+            elif isinstance(obj, list):
+                for i, value in enumerate(obj):
+                    scan(f"{path}[{i}]", value)
+            elif re.search(r"[$€£₹]\s*\d|\d\s*%|\d\s*(?:million|billion|users|customers|USD)\b", str(obj), re.I):
+                record(path, str(obj)[:300])
 
-        cost_status = "PINNED PRICING" if not is_cost_unverified else "PARTIAL ESTIMATE"
-        if is_cost_unverified:
-            assumption_count += 1
-        else:
-            verified_count += 1
+        for key in ("trends", "risks", "opportunity", "experiment", "research"):
+            scan(f"market.{key}", market.get(key))
+        for key in ("prd", "pitch"):
+            scan(key, state.get(key))
 
-        records.append({
-            "claim": "Monthly Cloud Cost Total",
-            "value": f"${tot_cost:.2f}/mo",
-            "source": "data/cloud_pricing.json",
-            "status": cost_status,
-            "date": cost_info.get("retrieved_date", today_iso)
-        })
+        def cell(value):
+            return " ".join(str(value).split()).replace("|", "\\|").replace("<", "&lt;")
 
-        for comp_name, comp_cost in breakdown.items():
-            src = cost_sources.get(comp_name, "")
-            c_stat = "VERIFIED TIER" if src and src.startswith("http") else "ASSUMED TIER"
-            if c_stat == "VERIFIED TIER":
-                verified_count += 1
-            else:
-                assumption_count += 1
-
-            records.append({
-                "claim": f"Infra: {comp_name}",
-                "value": f"${float(comp_cost):.2f}/mo",
-                "source": src if src.startswith("http") else "data/cloud_pricing.json",
-                "status": c_stat,
-                "date": today_iso
-            })
-
-        # 3. Generate Verification Appendix Markdown
-        appendix_md = "## Verification & Sourcing Appendix\n\n"
-        appendix_md += "| Metric / Claim | Value | Source URL / Catalog | Grounding Status | Date |\n"
-        appendix_md += "| :--- | :--- | :--- | :---: | :---: |\n"
-        for r in records:
-            status_badge = "🟢 " + r["status"] if "VERIFIED" in r["status"] or "PINNED" in r["status"] else ("🟡 " + r["status"] if "ASSUMPTION" in r["status"] or "PARTIAL" in r["status"] else "🔴 " + r["status"])
-            appendix_md += f"| {r['claim']} | {r['value']} | {r['source']} | {status_badge} | {r['date']} |\n"
-
-        if flagged_claims:
-            appendix_md += "\n> [!WARNING]\n"
-            appendix_md += "> **Ungrounded Claims Detected:**\n"
-            for f in flagged_claims:
-                appendix_md += f"> - {f}\n"
-        else:
-            appendix_md += "\n> [!NOTE]\n"
-            appendix_md += "> **All figures verified:** 100% of numerical figures are backed by valid external source URLs, catalog pricing, or explicit assumption labels.\n"
-
-        return {
-            "verified_count": verified_count,
-            "assumption_count": assumption_count,
-            "unverified_count": unverified_count,
-            "flagged_claims": flagged_claims,
-            "appendix_markdown": appendix_md,
-            "audit_records": records
-        }
+        lines = ["## Verification & Sourcing Appendix", "",
+                 "Text matches require manual checks for geography, year, population and units.", "",
+                 "| Claim | Value | Source | Status | Retrieved | Excerpt |", "|---|---|---|---|---|---|"]
+        for row in records:
+            lines.append("| " + " | ".join(cell(row[k]) for k in
+                         ("claim", "value", "source", "status", "date", "excerpt")) + " |")
+        verified = sum(row["status"] == "VERIFIED SOURCE" for row in records)
+        return dict(verified_count=verified, assumption_count=len(records)-len(flags)-verified, unverified_count=len(flags),
+                    flagged_claims=flags, appendix_markdown="\n".join(lines), audit_records=records,
+                    evidence=list(evidence.values()), audited_count=len(records), audit_version=2)

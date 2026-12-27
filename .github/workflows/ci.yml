@@ -2,13 +2,16 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [ "main", "master", "develop" ]
+    branches: [ "main", "master", "develop", "codex/**" ]
   pull_request:
     branches: [ "main", "master" ]
 
+permissions:
+  contents: read
+
 jobs:
   backend-test:
-    name: Backend Tests & Linting
+    name: Backend tests and offline evaluation
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -30,6 +33,11 @@ jobs:
         run: pytest tests/ -v
         env:
           PYTHONPATH: .
+          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+          DATABASE_SYNC_URL: "sqlite:///:memory:"
+
+      - name: Exercise offline reporting
+        run: python -m eval.run_ablation --dataset eval/holdout-v1.jsonl --ideas 30 --offline
 
   frontend-build:
     name: Frontend TypeScript & Vite Build
@@ -38,16 +46,22 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
-          cache-dependency-path: frontend/package.json
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend dependencies
         working-directory: ./frontend
         run: npm ci
+
+      - name: Check frontend
+        working-directory: ./frontend
+        run: |
+          npm run lint
+          node --test tests/*.test.mjs
 
       - name: Build frontend production assets
         working-directory: ./frontend

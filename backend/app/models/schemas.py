@@ -10,6 +10,9 @@ class MarketMetric(BaseModel):
     """TAM / SAM / SOM estimate or market metric with citation requirement."""
     value: str = Field(..., description="Numerical value and currency (e.g. '$12.5B')")
     unit: Optional[str] = Field(default="USD", description="Currency or metric unit")
+    segment: Optional[str] = None
+    geography: Optional[str] = None
+    period: Optional[str] = None
     estimated: bool = Field(default=False, description="Flag true if calculated or approximated")
     source_url: Optional[str] = Field(default=None, description="Direct citation URL or research link")
     retrieved_at: Optional[str] = Field(default=None, description="ISO timestamp or date of data retrieval")
@@ -19,30 +22,30 @@ class MarketMetric(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def parse_from_string(cls, data: Any) -> Any:
-        from datetime import datetime, timezone
-        now_date = datetime.now(timezone.utc).date().isoformat()
         if isinstance(data, str):
             return {
                 "value": data,
                 "unit": "USD",
                 "estimated": True,
                 "source_url": None,
-                "retrieved_at": now_date,
                 "is_assumption": True
             }
         if isinstance(data, dict):
             url = data.get("source_url")
             if not url or "example.com" in str(url) or not str(url).startswith("http"):
                 data["is_assumption"] = True
-            if not data.get("retrieved_at"):
-                data["retrieved_at"] = now_date
             if not data.get("value"):
-                data["value"] = data.get("description") or data.get("amount") or data.get("size") or "$10.0B (est.)"
+                data["value"] = data.get("description") or data.get("amount") or data.get("size") or "Unknown"
         return data
 
 
 class CompetitorItem(BaseModel):
     """Competitor profile."""
+    category: Literal["direct", "indirect", "manual", "unknown"] = "unknown"
+    audience: Optional[str] = None
+    pricing: Optional[str] = None
+    differentiation: Optional[str] = None
+    complaints: List[str] = Field(default_factory=list)
     name: str = Field(..., description="Competitor company or product name")
     description: str = Field(..., description="Core offering and market positioning")
     strengths: List[str] = Field(default_factory=list, description="Key competitive advantages")
@@ -52,13 +55,16 @@ class CompetitorItem(BaseModel):
 
 class MarketAnalystOutput(BaseModel):
     """Structured deliverable from Market Analyst."""
+    research: Dict[str, Any] = Field(default_factory=dict)
+    opportunity: Optional[str] = None
+    experiment: Optional[str] = None
     tam: MarketMetric = Field(..., description="Total Addressable Market")
     sam: MarketMetric = Field(..., description="Serviceable Addressable Market")
     som: MarketMetric = Field(..., description="Serviceable Obtainable Market")
-    competitors: List[CompetitorItem] = Field(..., min_length=5, description="At least 5 direct/indirect competitors")
+    competitors: List[CompetitorItem] = Field(default_factory=list, description="Supported competitors only")
     trends: List[str] = Field(default_factory=list, description="Key industry and technological trends")
     risks: List[str] = Field(..., min_length=3, description="At least 3 significant market/execution risks")
-    sources: List[str] = Field(..., min_length=1, description="List of source URLs backing the analysis")
+    sources: List[str] = Field(default_factory=list, description="List of source URLs backing the analysis")
 
 
 
@@ -120,7 +126,7 @@ class ArchitectureComponent(BaseModel):
 
 class MonthlyCostEstimate(BaseModel):
     """Estimated monthly run rate for MVP scale."""
-    total_usd: float = Field(..., description="Total monthly cloud + API expenditure in USD")
+    total_usd: float = Field(..., ge=0, allow_inf_nan=False, description="Total monthly cloud + API expenditure in USD")
     breakdown: Dict[str, float] = Field(..., description="Itemized costs per service")
     assumptions: List[str] = Field(default_factory=list, description="Assumptions regarding traffic/tokens")
 
@@ -132,7 +138,7 @@ class MonthlyCostEstimate(BaseModel):
             try:
                 return float(clean)
             except ValueError:
-                return 0.0
+                raise ValueError("Expected a numeric hosting estimate")
         return v
 
 
@@ -146,21 +152,6 @@ class TechArchitectOutput(BaseModel):
     monthly_cost_estimate: MonthlyCostEstimate = Field(..., description="Infrastructure cost estimate")
     risks: List[str] = Field(..., min_length=2, description="Technical and scalability risks")
 
-    @field_validator("risks", mode="before")
-    @classmethod
-    def pad_arch_risks(cls, v: Any) -> Any:
-        if isinstance(v, list) and len(v) < 2:
-            defaults = [
-                "Database connection exhaustion during high-volume catalog crawling batches",
-                "Shopify Admin GraphQL rate limits during full-store multi-thousand SKU bulk updates"
-            ]
-            for r in defaults:
-                if len(v) >= 2:
-                    break
-                v.append(r)
-        return v
-
-
 # ==============================================================================
 # 4. Pitch Writer Schemas (FR-5, AGENTS.md §4)
 # ==============================================================================
@@ -172,36 +163,10 @@ class PitchSlide(BaseModel):
     bullets: List[str] = Field(..., min_length=2, max_length=6, description="Bullet points for slide body")
     speaker_notes: str = Field(..., description="Concise speaker script / talking points")
 
-    @model_validator(mode="before")
-    @classmethod
-    def normalize_slide_fields(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if not data.get("bullets"):
-                content = data.get("content") or data.get("body") or data.get("description")
-                if isinstance(content, list):
-                    data["bullets"] = [str(x) for x in content]
-                elif isinstance(content, str):
-                    lines = [line.strip().lstrip("-*• ") for line in content.split("\n") if line.strip()]
-                    data["bullets"] = lines if len(lines) >= 2 else [content[:150], "Key strategic priority for MVP"]
-                else:
-                    data["bullets"] = ["Core strategic objective", "Milestone target for launch"]
-            if not data.get("speaker_notes"):
-                data["speaker_notes"] = data.get("notes") or data.get("content") or f"Talking points for {data.get('title', 'this slide')}."
-        return data
-
-    @field_validator("bullets", mode="before")
-    @classmethod
-    def pad_bullets(cls, v: Any) -> Any:
-        if isinstance(v, list):
-            if len(v) < 2:
-                v.extend(["Key strategic priority for this phase", "Measurable execution target and milestone"])
-            elif len(v) > 6:
-                v = v[:6]
-        return v
-
 
 class PitchWriterOutput(BaseModel):
     """Structured deliverable from Pitch Writer (10-12 slides)."""
+    layout: Literal["investor", "validation"] = "investor"
     slides: List[PitchSlide] = Field(..., min_length=10, max_length=12, description="Pitch deck of 10 to 12 slides")
 
 
@@ -273,8 +238,33 @@ class DebateMessageRecord(BaseModel):
 # 7. API Request & Response Schemas (API_SPEC.md)
 # ==============================================================================
 
+class SourceNote(BaseModel):
+    """User-provided text has no retrieval date or independent verification."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    url: str = Field(min_length=10, max_length=512)
+    excerpt: str = Field(min_length=12, max_length=600)
+
+    @field_validator("url")
+    @classmethod
+    def public_link(cls, value):
+        from backend.app.tools.search import canonical_url
+        link = canonical_url(value)
+        if not link:
+            raise ValueError("Enter an HTTPS source link without credentials")
+        return link
+
+
 class RunOptions(BaseModel):
     """Options for run execution."""
+    profile: Literal["quick", "standard", "deep"] = "standard"
+    web_search: bool = False
+    source_notes: List[SourceNote] = Field(default_factory=list, max_length=3)
+    geography: str = Field("", max_length=80)
+    industry: str = Field("", max_length=80)
+    problem: str = Field("", max_length=160)
+    business_model: str = Field("", max_length=100)
+    customer: str = Field("", max_length=120)
+    constraints: str = Field("", max_length=160)
     provider: Optional[str] = Field(default=None, description="LLM provider: 'ollama', 'openrouter', 'openai', 'gemini', 'anthropic'")
     debate_rounds: int = Field(default=2, ge=0, le=2, description="Number of debate rounds (0-2)")
     score_threshold: float = Field(default=7.0, ge=1.0, le=10.0, description="Minimum score to pass CEO gate")
@@ -282,6 +272,25 @@ class RunOptions(BaseModel):
     fallback_models: List[str] = Field(default_factory=list, description="Ordered list of fallback models for auto-switch")
     mode: Optional[Literal["single_agent", "multi_no_debate", "multi_debate"]] = Field(default=None, description="Run mode for ablation studies")
     enable_human_review: bool = Field(default=False, description="Enable human-in-the-loop review interrupt before tech architecture")
+
+
+    @model_validator(mode="after")
+    def resolve_profile(self):
+        if self.source_notes:
+            import re
+            local = re.fullmatch(r"(?:ollama[:/])?[\w.-]+:[\w.-]+", self.model_override or "")
+            if (self.provider != "ollama" or not local or self.web_search or self.fallback_models
+                    or self.profile == "deep" or self.enable_human_review or self.mode == "single_agent"):
+                raise ValueError("Source notes require an explicit local Ollama model, Quick or Standard, without search, approval or fallback")
+            if len({note.url for note in self.source_notes}) != len(self.source_notes):
+                raise ValueError("Combine excerpts from the same URL")
+        if self.profile == "quick":
+            self.mode = "multi_no_debate"
+            self.enable_human_review = False
+            self.debate_rounds = 0
+        if self.provider == "ollama" and (self.model_override or "").startswith("openrouter/"):
+            raise ValueError("Choose a local model for Ollama")
+        return self
 
 
 class RunCreateRequest(BaseModel):
@@ -297,6 +306,8 @@ class RunCreateResponse(BaseModel):
 
 
 class RunDetailResponse(BaseModel):
+    options: Optional[RunOptions] = None
+    parent_run_id: Optional[str] = None
     """GET /runs/{run_id} response."""
     run_id: str
     idea: str
@@ -346,6 +357,11 @@ class HealthResponse(BaseModel):
     """GET /health response."""
     status: Literal["ok"] = "ok"
     version: str = "0.1.0"
+    auth_required: bool = False
+    providers_configured: List[str] = Field(default_factory=list)
+    ollama_reachable: bool = False
+    default_provider: str = ""
+    providers_ready: List[str] = Field(default_factory=list)
 
 
 class DebateTranscriptResponse(BaseModel):
@@ -366,9 +382,24 @@ class WebSocketEvent(BaseModel):
         "agent_completed",
         "score_posted",
         "debate_message",
+        "run_started",
+        "debate_started",
+        "awaiting_human_review",
+        "human_review_completed",
+        "model_switched",
+        "security_warning",
+        "fact_check_completed",
+        "run_cancelled",
+        "sync_error",
+        "pong",
         "run_completed",
         "run_failed"
     ]
+    event_id: Optional[int] = None
+    stream_id: Optional[str] = None
+    status: Optional[str] = None
+    cancel_reason: Optional[str] = None
+    failure: Optional[Dict[str, Any]] = None
     ts: Optional[str] = None
     agent: Optional[str] = None
     target: Optional[str] = None

@@ -1,0 +1,30 @@
+{"id":"v1-1","sector":"B2B SaaS","title":"Invoice reconciliation for UK agencies","idea":"Invoice reconciliation for UK agencies","pitfall":"ERP overlap"}
+{"id":"v1-2","sector":"B2B SaaS","title":"Shift planning for Pune factories","idea":"Shift planning for Pune factories","pitfall":"Shared devices"}
+{"id":"v1-3","sector":"B2B SaaS","title":"Export paperwork tracker for Kenyan farms","idea":"Export paperwork tracker for Kenyan farms","pitfall":"Connectivity"}
+{"id":"v1-4","sector":"B2B SaaS","title":"Compliance logs for German bakeries","idea":"Compliance logs for German bakeries","pitfall":"Audit requirements"}
+{"id":"v1-5","sector":"B2B SaaS","title":"Vendor contracts for Canadian nonprofits","idea":"Vendor contracts for Canadian nonprofits","pitfall":"Low budgets"}
+{"id":"v1-6","sector":"Healthcare","title":"Appointment reminders for Brazilian clinics","idea":"Appointment reminders for Brazilian clinics","pitfall":"Patient consent"}
+{"id":"v1-7","sector":"Healthcare","title":"Rural pharmacy stock alerts in Nepal","idea":"Rural pharmacy stock alerts in Nepal","pitfall":"Stock data"}
+{"id":"v1-8","sector":"Healthcare","title":"Arabic intake forms for UAE clinics","idea":"Arabic intake forms for UAE clinics","pitfall":"Language coverage"}
+{"id":"v1-9","sector":"Healthcare","title":"Caregiver scheduling for US seniors","idea":"Caregiver scheduling for US seniors","pitfall":"Privacy"}
+{"id":"v1-10","sector":"Healthcare","title":"Hospital linen tracking in Ghana","idea":"Hospital linen tracking in Ghana","pitfall":"Procurement cycles"}
+{"id":"v1-11","sector":"Fintech","title":"Invoice advances for Mexican vendors","idea":"Invoice advances for Mexican vendors","pitfall":"Default risk"}
+{"id":"v1-12","sector":"Fintech","title":"Savings clubs in Lagos","idea":"Savings clubs in Lagos","pitfall":"Custody"}
+{"id":"v1-13","sector":"Fintech","title":"Remittance fee comparison for Filipinos","idea":"Remittance fee comparison for Filipinos","pitfall":"Exchange spreads"}
+{"id":"v1-14","sector":"Fintech","title":"Expense tracking for French freelancers","idea":"Expense tracking for French freelancers","pitfall":"Tax rules"}
+{"id":"v1-15","sector":"Fintech","title":"Pocket money cards for Australian teens","idea":"Pocket money cards for Australian teens","pitfall":"Guardian consent"}
+{"id":"v1-16","sector":"Education","title":"Offline math tutor for Bihar schools","idea":"Offline math tutor for Bihar schools","pitfall":"Learning outcomes"}
+{"id":"v1-17","sector":"Education","title":"Teacher substitute marketplace in Ohio","idea":"Teacher substitute marketplace in Ohio","pitfall":"Background checks"}
+{"id":"v1-18","sector":"Education","title":"Spanish exam preparation for migrants in Madrid","idea":"Spanish exam preparation for migrants in Madrid","pitfall":"Seasonality"}
+{"id":"v1-19","sector":"Education","title":"Lab bookings for Korean universities","idea":"Lab bookings for Korean universities","pitfall":"IT integration"}
+{"id":"v1-20","sector":"Education","title":"Reading games for Māori speakers","idea":"Reading games for Māori speakers","pitfall":"Sparse language data"}
+{"id":"v1-21","sector":"Consumer","title":"Reusable meal containers in Singapore","idea":"Reusable meal containers in Singapore","pitfall":"Reverse logistics"}
+{"id":"v1-22","sector":"Consumer","title":"Bike theft tracker in Amsterdam","idea":"Bike theft tracker in Amsterdam","pitfall":"Hardware margin"}
+{"id":"v1-23","sector":"Consumer","title":"Pet food subscriptions in Sydney","idea":"Pet food subscriptions in Sydney","pitfall":"Churn"}
+{"id":"v1-24","sector":"Consumer","title":"Clothing repair marketplace in Warsaw","idea":"Clothing repair marketplace in Warsaw","pitfall":"Supply density"}
+{"id":"v1-25","sector":"Consumer","title":"Solar phone chargers for hikers in Peru","idea":"Solar phone chargers for hikers in Peru","pitfall":"Battery ratings"}
+{"id":"v1-26","sector":"Ambiguous","title":"AI platform for everything worldwide","idea":"AI platform for everything worldwide","pitfall":"Missing buyer"}
+{"id":"v1-27","sector":"Ambiguous","title":"Free unlimited delivery in Tokyo","idea":"Free unlimited delivery in Tokyo","pitfall":"Unit economics"}
+{"id":"v1-28","sector":"Ambiguous","title":"Social network for people who hate social networks","idea":"Social network for people who hate social networks","pitfall":"Retention"}
+{"id":"v1-29","sector":"Ambiguous","title":"Blockchain for every school in India","idea":"Blockchain for every school in India","pitfall":"Unclear benefit"}
+{"id":"v1-30","sector":"Ambiguous","title":"Guaranteed viral videos for all creators","idea":"Guaranteed viral videos for all creators","pitfall":"Unverifiable promise"}

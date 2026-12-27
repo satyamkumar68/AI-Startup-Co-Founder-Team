@@ -1,0 +1,1 @@
+{"model": "qwen2.5-coder:1.5b", "example": "01_b2b_saas_dental_receptionist", "deadline": 180, "stages": {"intake": [0.088]}, "status": "ValueError", "seconds": 85.081, "tokens": 0, "repairs": 0, "scores": {"market": [], "prd": [], "architecture": [], "pitch": []}, "sections": [], "slides": 0}

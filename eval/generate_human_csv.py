@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import csv
 import json
 import random
@@ -8,15 +9,18 @@ from typing import List, Dict, Any
 
 def generate_blinded_template(
     runs_data: List[Dict[str, Any]],
-    output_csv_path: str = "eval/human_scoring/blinded_scoring_sheet.csv",
-    key_mapping_path: str = "eval/human_scoring/.key_mapping.json"
+    output_csv_path: str,
+    key_mapping_path: str
 ):
     """Generate a randomized, blinded CSV sheet for human peer review.
     
     Hides the generation mode (single_agent, multi_no_debate, multi_debate)
     to eliminate confirmation bias.
     """
-    os.makedirs(os.path.dirname(output_csv_path), exist_ok=True)
+    for path in (Path(output_csv_path), Path(key_mapping_path)):
+        if path.exists():
+            raise FileExistsError(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
     
     blinded_rows = []
     key_mapping = {}
@@ -52,12 +56,12 @@ def generate_blinded_template(
         "risk_awareness_1_to_5", "reviewer_notes"
     ]
 
-    with open(output_csv_path, "w", newline="", encoding="utf-8") as f:
+    with open(output_csv_path, "x", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(blinded_rows)
 
-    with open(key_mapping_path, "w", encoding="utf-8") as f:
+    with open(key_mapping_path, "x", encoding="utf-8") as f:
         json.dump(key_mapping, f, indent=2)
 
     print(f"[+] Blinded human scoring template generated at: {output_csv_path}")
@@ -65,15 +69,11 @@ def generate_blinded_template(
 
 
 if __name__ == "__main__":
-    # Generate placeholder template with sample ideas
-    sample_runs = [
-        {"mode": "single_agent", "idea_id": f"idea-0{i}", "title": f"Startup Idea #{i}", "deliverables_path": f"exports/idea-0{i}.md"}
-        for i in range(1, 4)
-    ] + [
-        {"mode": "multi_no_debate", "idea_id": f"idea-0{i}", "title": f"Startup Idea #{i}", "deliverables_path": f"exports/idea-0{i}.md"}
-        for i in range(1, 4)
-    ] + [
-        {"mode": "multi_debate", "idea_id": f"idea-0{i}", "title": f"Startup Idea #{i}", "deliverables_path": f"exports/idea-0{i}.md"}
-        for i in range(1, 4)
-    ]
-    generate_blinded_template(sample_runs)
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Prepare a private human review batch")
+    parser.add_argument("manifest", type=Path, help="JSON list of runs with neutral deliverable links")
+    args = parser.parse_args()
+    runs = json.loads(args.manifest.read_text(encoding="utf-8"))
+    batch = Path("eval/results/human") / uuid.uuid4().hex
+    generate_blinded_template(runs, str(batch / "review.csv"), str(batch / "private/key.json"))

@@ -22,7 +22,7 @@ def test_market_metric_grounding_validation():
         unit="USD"
     )
     assert assumed.is_assumption is True
-    assert assumed.retrieved_at is not None
+    assert assumed.retrieved_at is None
 
     # 3. String auto-parser handles raw string and flags as assumption
     parsed_from_str = MarketMetric.parse_from_string("$2.1B")
@@ -66,7 +66,7 @@ def test_fact_check_engine_audit():
     }
 
     report = engine.verify(state)
-    assert report["verified_count"] >= 3
+    assert report["verified_count"] == 0  # Neither a URL nor a cost estimate establishes support.
     assert report["assumption_count"] >= 1
     # som has no url and is_assumption was false, so it must be flagged as ungrounded!
     assert report["unverified_count"] >= 1

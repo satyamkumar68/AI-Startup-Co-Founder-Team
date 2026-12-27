@@ -8,14 +8,17 @@ def sanitize_csv_cell(value: Any) -> Any:
     
     Prepends a single quote to strings starting with formula trigger characters
     ('=', '+', '-', '@', '\t', '\r') so spreadsheet software treats them strictly as text.
+    Also strips embedded newlines that could smuggle content into adjacent cells,
+    and collapses leading whitespace that could bypass the trigger-character check.
     Numeric types (int, float) and booleans are preserved.
     """
     if value is None:
         return ""
     if isinstance(value, (int, float, bool)):
         return value
-    s = str(value)
-    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+    s = str(value).replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    # Neutralize triggers at start or after leading spaces while preserving \t for explicit tab-trigger checks
+    if s and (s[0] in ("=", "+", "-", "@", "\t", "\r") or s.lstrip(" ").startswith(("=", "+", "-", "@", "\t", "\r"))):
         return f"'{s}"
     return s
 
@@ -136,7 +139,7 @@ class CSVExporter:
         cost_est = arch.get("monthly_cost_estimate", {})
         for item, cost in cost_est.get("breakdown", {}).items():
             write_safe_row([item, f"${cost:.2f}" if isinstance(cost, (int, float)) else str(cost)])
-        total_usd = cost_est.get("total_usd", 0.0)
+        total_usd = cost_est.get("total_usd", "Unknown")
         write_safe_row(["TOTAL MONTHLY RUN RATE", f"${total_usd:.2f}" if isinstance(total_usd, (int, float)) else str(total_usd)])
         writer.writerow([])
 
@@ -153,6 +156,17 @@ class CSVExporter:
                 slide.get("speaker_notes", "")
             ])
 
+        audit = state.get("fact_check") or state.get("verification") or {}
+        if audit.get("audit_records"):
+            fields = ("claim", "value", "status", "source", "date", "excerpt", "claim_id", "evidence_id")
+            write_safe_row(list(fields))
+            for row in audit["audit_records"]:
+                write_safe_row([row.get(k, "") for k in fields])
+        if audit.get("evidence"):
+            from .evidence import FIELDS, source_rows
+            write_safe_row(list(FIELDS))
+            for row in source_rows(audit):
+                write_safe_row(row)
         csv_content = output.getvalue()
         output.close()
 

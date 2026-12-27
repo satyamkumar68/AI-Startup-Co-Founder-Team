@@ -70,6 +70,7 @@ class User(Base):
 
     id = Column(GUID(), primary_key=True, default=uuid.uuid4)
     email = Column(Text, unique=True, nullable=False, index=True)
+    password_hash = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     runs = relationship("Run", back_populates="user", cascade="all, delete-orphan")
@@ -83,8 +84,11 @@ class Run(Base):
     user_id = Column(GUID(), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     idea = Column(Text, nullable=False)
     status = Column(
-        String(20),
-        CheckConstraint("status IN ('queued','running','completed','failed','cancelled')"),
+        String(32),
+        CheckConstraint(
+            "status IN ('queued','running','awaiting_approval','completed','failed','cancelled','needs_review','budget_exceeded')",
+            name="ck_runs_status"
+        ),
         nullable=False,
         default="queued"
     )
@@ -177,3 +181,20 @@ class Export(Base):
     created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
 
     run = relationship("Run", back_populates="exports")
+
+
+class RunCheckpoint(Base):
+    """Internal LangGraph data. Never returned by report or export queries."""
+    __tablename__ = "run_checkpoints"
+    run_id = Column(GUID(), ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True)
+    checkpoint_id = Column(String(64), primary_key=True)
+    graph_version = Column(Integer, nullable=False, default=1)
+    payload = Column(UniversalJSON)
+    writes = Column(UniversalJSON)
+    created_at = Column(DateTime(timezone=True), default=datetime.utcnow, nullable=False)
+
+
+class RunLease(Base):
+    __tablename__ = "run_leases"
+    run_id = Column(GUID(), ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True)
+    expires_at = Column(DateTime(timezone=True), index=True, nullable=False)

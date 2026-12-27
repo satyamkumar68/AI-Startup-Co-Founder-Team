@@ -48,11 +48,13 @@ class EvaluationJudge:
         judge_model: Optional[str] = None,
         provider: Optional[str] = None
     ):
+        self.method = "unscored"
         self.provider = provider or ("gemini" if settings.GEMINI_API_KEY else settings.LLM_PROVIDER)
         self.model = judge_model or settings.MODEL_CRITIC
         self.llm = MultiProviderLLM(
             provider=self.provider,
             model=self.model,
+            fallback_models=[],
             timeout=120.0
         )
 
@@ -89,10 +91,12 @@ class EvaluationJudge:
         try:
             resp = await self.llm.generate_structured(messages, schema=RubricBreakdown, temperature=0.1)
             if resp.parsed:
+                self.method = "model"
                 return resp.parsed
         except Exception as e:
-            logger.warning(f"LLM Judge scoring failed ({e}); falling back to deterministic heuristic rubric.")
+            logger.warning("Judge failed (%s). Recording heuristic separately.", type(e).__name__)
 
+        self.method = "heuristic"
         return self.heuristic_score(deliverables)
 
     def heuristic_score(self, deliverables: Dict[str, Any]) -> RubricBreakdown:

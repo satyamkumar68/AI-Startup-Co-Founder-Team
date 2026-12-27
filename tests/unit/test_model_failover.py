@@ -84,3 +84,11 @@ async def test_generate_auto_failover_on_http_error():
         assert res.content == "Hello from fallback!"
         assert len(switched) == 1
         assert switched[0][1] == "openrouter:google/gemini-2.0-flash-exp:free"
+
+@pytest.mark.asyncio
+async def test_ollama_outage_cannot_add_cloud_candidates(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fixture-not-a-key")
+    llm = MultiProviderLLM(provider="ollama", model="qwen3:4b")
+    assert not await llm._switch_to_next_model("ConnectError")
+    assert llm.provider == "ollama"
+    assert MultiProviderLLM(provider="ollama", model="qwen3:4b", fallback_models=[]).fallback_models == []

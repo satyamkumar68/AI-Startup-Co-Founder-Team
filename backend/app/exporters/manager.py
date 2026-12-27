@@ -49,9 +49,9 @@ class ExportManager:
         if not safe_run_id:
             raise ValueError(f"Invalid run_id for export: {run_id}")
 
-        base_dir = os.path.abspath(self.exports_dir)
-        run_export_dir = os.path.abspath(os.path.join(base_dir, safe_run_id))
-        if not run_export_dir.startswith(base_dir):
+        base_dir = os.path.realpath(self.exports_dir)
+        run_export_dir = os.path.realpath(os.path.join(base_dir, safe_run_id))
+        if os.path.commonpath([base_dir, run_export_dir]) != base_dir:
             raise ValueError(f"Path traversal detected for run_id: {run_id}")
 
         os.makedirs(run_export_dir, exist_ok=True)

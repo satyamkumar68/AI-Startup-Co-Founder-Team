@@ -45,7 +45,7 @@ def sample_deliverables():
             data_model="SQL",
             scalability_notes="Dockerized",
             monthly_cost_estimate={"total_usd": 50.0, "breakdown": {"compute": 50.0}, "assumptions": ["Assumed"]},
-            risks=["Risk"]
+            risks=["Lost writes", "Slow API"]
         ),
         pitch=PitchWriterOutput(
             slides=[
@@ -141,6 +141,7 @@ async def test_finalize_node_computes_telemetry():
     wf = CoFounderWorkflow(mode="single_agent")
     state: RunState = {
         "run_id": "test-fin",
+        **{key: {"present": True} for key in ("market", "prd", "architecture", "pitch")},
         "idea": "Sample",
         "retries": {"market": 1, "prd": 0, "architecture": 0, "pitch": 0},
         "telemetry": {

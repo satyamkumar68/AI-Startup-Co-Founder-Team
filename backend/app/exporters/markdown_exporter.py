@@ -4,20 +4,77 @@ from datetime import datetime, timezone
 
 
 def _clean_md_cell(val: Any) -> str:
-    """Escape pipe characters and collapse newlines for Markdown table alignment."""
+    """Escape pipe characters, collapse newlines, and strip backtick fences for Markdown table alignment."""
     if val is None:
         return ""
-    return str(val).replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").strip()
+    s = str(val).replace("|", "\\|").replace("\r\n", " ").replace("\n", " ").strip()
+    # Prevent triple-backtick fence breakout inside cells/inline content
+    s = s.replace("```", "` ` `")
+    return s
 
 
 def _sanitize_url(url: Any) -> str:
-    """Allow only safe web protocols (http, https) to prevent javascript: XSS in Markdown links."""
+    """Allow only safe web protocols (http, https) and neutralize Markdown link delimiters."""
     if not url or not isinstance(url, str):
         return "#"
     clean = url.strip()
     if clean.lower().startswith(("http://", "https://")):
-        return clean
+        return (
+            clean.replace("(", "%28")
+            .replace(")", "%29")
+            .replace('"', "%22")
+            .replace(" ", "%20")
+        )
     return "#"
+
+
+def build_validation_kit(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Build a practical founder 'Talk to Humans' validation kit & Day 1-30 checklist from run deliverables."""
+    idea = str(state.get("idea") or "your product").strip()
+    prd = state.get("prd") or {}
+    market = state.get("market") or {}
+    personas = prd.get("personas") or []
+    target_role = (
+        personas[0].get("role")
+        if personas and isinstance(personas[0], dict) and personas[0].get("role")
+        else "target customers"
+    )
+    pain_points = (
+        personas[0].get("pain_points", [])
+        if personas and isinstance(personas[0], dict)
+        else []
+    )
+    top_pain = pain_points[0] if pain_points else prd.get("problem_statement", "manual, slow workflows")
+    p0_names = [
+        f.get("name") for f in prd.get("features", [])
+        if isinstance(f, dict) and f.get("priority") == "P0" and f.get("name")
+    ][:3]
+    som_val = market.get("som", {}).get("value", "initial niche traction")
+
+    return {
+        "interview_questions": [
+            f"Walk me through the last time you dealt with: {top_pain}. What tools or workarounds did you use?",
+            f"How much time or money does this problem cost you each week as a {target_role}?",
+            "If this disappeared tomorrow, what breaks first in your workflow — and what have you already tried paying for?",
+            "Who else approves software purchases like this, and what would make an MVP a no-brainer to pilot for 14 days?",
+        ],
+        "cold_outreach_dm": (
+            f"Hi [Name] — quick question from a founder researching {target_role} workflows. "
+            f"I'm building a lightweight tool around '{idea[:100]}' to cut down on {str(top_pain)[:90]}. "
+            f"Not pitching anything yet — could I ask 3 quick questions about how you handle this today?"
+        ),
+        "landing_page_copy": {
+            "headline": f"Stop losing hours to {str(top_pain)[:80]}",
+            "subheadline": f"Built for {target_role}: {prd.get('mvp_scope', idea)[:140]}",
+            "cta": "Join the 14-Day Design Partner Pilot",
+        },
+        "day_1_to_30_checklist": [
+            f"Days 1-7: Run 10 customer discovery calls with {target_role} using the interview script above.",
+            f"Days 8-14: Publish 1-page waitlist landing page targeting {som_val} early adopters.",
+            f"Days 15-24: Ship thin P0 prototype ({', '.join(p0_names) if p0_names else 'core workflow'}) to 3 design partners.",
+            "Days 25-30: Measure weekly active usage and validate willingness-to-pay before scaling infra.",
+        ],
+    }
 
 
 class MarkdownExporter:
@@ -68,6 +125,12 @@ class MarkdownExporter:
         md_lines.extend([
             "\n---\n",
             "## 2. Market Analysis\n",
+            *[f"- {label} · {_clean_md_cell(value)}" for label, value in [
+                ("Hypothesis", market.get("opportunity")),
+                ("Alternative", (market.get("research") or {}).get("current_alternative")),
+                ("Counterargument", (market.get("research") or {}).get("contrary_case")),
+                ("Experiment", market.get("experiment"))] if value],
+            *[f"- Unknown · {_clean_md_cell(gap)}" for gap in (market.get("research") or {}).get("unknowns", [])],
             f"- **Total Addressable Market (TAM):** {market.get('tam', {}).get('value', 'N/A')} *(Source: [{tam_src}]({tam_src}))*",
             f"- **Serviceable Addressable Market (SAM):** {market.get('sam', {}).get('value', 'N/A')} *(Source: [{sam_src}]({sam_src}))*",
             f"- **Serviceable Obtainable Market (SOM):** {market.get('som', {}).get('value', 'N/A')} *(Source: [{som_src}]({som_src}))*\n",
@@ -141,17 +204,22 @@ class MarkdownExporter:
             s_just = _clean_md_cell(s.get("justification"))
             md_lines.append(f"| {s_cat} | **{s_tech}** | {s_just} |")
 
+        safe_mermaid = str(arch.get("diagram_mermaid", "flowchart TD\n    Client --> API --> DB")).replace("```", "")
         md_lines.extend([
             "\n### System Architecture Diagram\n",
             "```mermaid",
-            arch.get("diagram_mermaid", "flowchart TD\n    Client --> API --> DB"),
+            safe_mermaid,
             "```\n",
             f"### Monthly Cloud Infrastructure Cost Estimate: ${arch.get('monthly_cost_estimate', {}).get('total_usd', 'N/A')}/mo\n",
             "| Item | Estimated Monthly Cost |",
             "|---|---|"
         ])
         for item, cost in arch.get("monthly_cost_estimate", {}).get("breakdown", {}).items():
-            md_lines.append(f"| {item} | ${cost:.2f} |")
+            try:
+                cost_fmt = f"${float(cost):.2f}"
+            except (ValueError, TypeError):
+                cost_fmt = str(cost)
+            md_lines.append(f"| {_clean_md_cell(item)} | {cost_fmt} |")
 
         md_lines.extend([
             f"\n### Scalability Pathway\n{arch.get('scalability_notes', 'N/A')}\n",
@@ -180,6 +248,14 @@ class MarkdownExporter:
             "\n---\n",
             "## 6. Peer Debate & Critique Transcript\n"
         ])
+        for stage in (state.get("telemetry") or {}).get("stages", []):
+            review = stage.get("review")
+            if not review:
+                continue
+            md_lines.append(f"### {stage.get('target')} review · {review.get('score')}/10")
+            for key in ("strengths", "weaknesses", "required_changes"):
+                for item in review.get(key, []):
+                    md_lines.append(f"- {key.replace('_', ' ')} · {_clean_md_cell(item)}")
         if debate_log:
             for entry in debate_log:
                 r_num = entry.get("round", 1)
@@ -187,13 +263,45 @@ class MarkdownExporter:
                 to_a = entry.get("to_agent", "Agent")
                 m_type = entry.get("type", "message")
                 content = entry.get("content", {})
+                safe_content = (content if isinstance(content, str) else str(content)).replace("```", "` ` `")
                 md_lines.extend([
                     f"#### Round {r_num}: {from_a} $\\rightarrow$ {to_a} ({m_type.upper()})\n",
-                    f"```json\n{content if isinstance(content, str) else str(content)}\n```\n"
+                    f"```json\n{safe_content}\n```\n"
                 ])
         else:
             md_lines.append("*No debate rounds recorded.*")
 
+        if (market.get("research") or {}).get("contrary_case"):
+            pilot = [market.get("experiment"), market["research"]["contrary_case"],
+                     *prd.get("success_metrics", []), *market["research"].get("unknowns", [])]
+            md_lines.extend(["", "## 7. Proposed pilot and open questions", ""])
+            md_lines.extend(f"- {_clean_md_cell(value)}" for value in pilot if value)
+        else:
+            # 7. Talk to Humans Validation Kit & Day 1-30 Checklist
+            kit = build_validation_kit(state)
+            md_lines.extend([
+                "\n---\n",
+                "## 7. Talk to Humans Validation Kit & Day 1-30 Action Plan\n",
+                "### Customer Discovery Interview Questions",
+                *[f"- {q}" for q in kit["interview_questions"]],
+                "\n### Cold Outreach DM / Email Template",
+                f"> {kit['cold_outreach_dm']}\n",
+                "### Landing Page Hero Copy",
+                f"- **Headline:** {kit['landing_page_copy']['headline']}",
+                f"- **Subheadline:** {kit['landing_page_copy']['subheadline']}",
+                f"- **CTA:** {kit['landing_page_copy']['cta']}",
+                "\n### Day 1-30 Action Checklist",
+                *[f"- [ ] {step}" for step in kit["day_1_to_30_checklist"]],
+            ])
+
+        audit = state.get("fact_check") or state.get("verification") or {}
+        if audit.get("appendix_markdown"):
+            md_lines.extend(["", audit["appendix_markdown"]])
+        if audit.get("evidence"):
+            from .evidence import source_text
+            md_lines.extend(["", "## Source material (user notes and snippets are unverified)", ""])
+            for source in source_text(audit):
+                md_lines.extend(["    " + " ".join(source.split()), ""])
         return "\n".join(md_lines)
 
     def export_to_file(self, run_id: str, state: Dict[str, Any], output_path: str) -> str:

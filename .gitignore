@@ -7,6 +7,7 @@
 # 1. Environment & Secrets (NEVER COMMIT)
 # ------------------------------------------------------------------------------
 .env
+.env.*
 .env.local
 .env.development.local
 .env.test.local
@@ -31,6 +32,7 @@ client_secrets.json
 *.db-wal
 *.db-shm
 cofounder.db
+exports/
 exports_storage/
 data/
 !data/cloud_pricing.json
@@ -126,3 +128,11 @@ Thumbs.db
 logs/
 scratch/
 tmp/
+
+# Generated experiments may contain private ideas and review keys
+/eval/results/human/
+/eval/results/offline/
+/eval/results/live/
+
+# Keep personal drafts in this directory
+/private-notes/

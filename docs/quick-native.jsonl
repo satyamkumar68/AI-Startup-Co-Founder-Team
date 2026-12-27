@@ -1,0 +1,3 @@
+{"model": "qwen3:4b", "trial": 1, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "completed", "tokens": 219, "repairs": 0, "first_ms": 27651, "risks": 3, "assumptions": 3, "elapsed_s": 27.671}
+{"model": "qwen3:4b", "trial": 2, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "completed", "tokens": 219, "repairs": 0, "first_ms": 12951, "risks": 3, "assumptions": 3, "elapsed_s": 12.956}
+{"model": "qwen3:4b", "trial": 3, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "completed", "tokens": 219, "repairs": 0, "first_ms": 12393, "risks": 3, "assumptions": 3, "elapsed_s": 12.398}

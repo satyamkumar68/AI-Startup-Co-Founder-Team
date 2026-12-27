@@ -1,0 +1,6 @@
+{"model": "qwen2.5-coder:1.5b", "trial": 1, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "completed", "tokens": 208, "repairs": 0, "first_ms": 12303, "risks": 3, "assumptions": 3, "elapsed_s": 12.336}
+{"model": "qwen2.5-coder:1.5b", "trial": 2, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "completed", "tokens": 189, "repairs": 0, "first_ms": 5102, "risks": 3, "assumptions": 3, "elapsed_s": 5.107}
+{"model": "qwen2.5-coder:1.5b", "trial": 3, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "completed", "tokens": 189, "repairs": 0, "first_ms": 6672, "risks": 3, "assumptions": 3, "elapsed_s": 6.678}
+{"model": "qwen3:4b", "trial": 1, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "TimeoutError", "elapsed_s": 45.017}
+{"model": "qwen3:4b", "trial": 2, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "TimeoutError", "elapsed_s": 45.009}
+{"model": "qwen3:4b", "trial": 3, "timeout_s": 45, "profile": "quick", "web_search": false, "status": "TimeoutError", "elapsed_s": 45.013}
