@@ -4,10 +4,12 @@
 
 [![CI](https://github.com/satyamkumar68/AI-Startup-Co-Founder-Team/actions/workflows/ci.yml/badge.svg)](https://github.com/satyamkumar68/AI-Startup-Co-Founder-Team/actions/workflows/ci.yml)
 
-[Local setup](#run-locally-with-inference) · [Architecture](#how-a-run-works) · [Validation](docs/VALIDATION.md) · [Roadmap](plan.md) · [Contributing](CONTRIBUTING.md)
+[Try Startup Studio](https://satyam-startup-studio.vercel.app/) · [Local setup](#run-locally-with-inference) · [Architecture](#how-a-run-works) · [Validation](docs/VALIDATION.md) · [Roadmap](plan.md) · [Contributing](CONTRIBUTING.md)
 
 
 ![Startup planning workspace from the local React build](docs/workspace.jpg)
+
+The [public demo](public_demo/) offers a live Quick brief, a five-step LangGraph review and a saved financial example. Try fictional ideas only. The full local studio below adds persistent runs, peer debate and richer exports.
 
 Which assumption should a founder test before building an MVP? This project takes a startup idea, drafts a market assessment and shows the evidence gaps alongside an editable financial scenario. Longer runs add product requirements, technical architecture, a cost estimate and a pitch.
 
