@@ -1,0 +1,1 @@
+CREATE TABLE limits(bucket text primary key, used int not null, expires timestamptz not null);
