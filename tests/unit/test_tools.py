@@ -56,27 +56,32 @@ def test_mermaid_validator_sanitizes_arrows_and_spaces():
     assert "Patient_Support --> DB[(PostgreSQL)]" in sanitized
 
 
-@pytest.mark.asyncio
-async def test_search_tool_caching(monkeypatch):
+def test_search_tool_caching(monkeypatch):
+    import asyncio
     tool = WebSearchTool(provider="duckduckgo")
     mock_results = [
         {"title": "CBSE Edtech Market", "href": "https://example.com/edtech", "url": "https://example.com/edtech", "body": "Market data", "snippet": "Market data"}
     ]
-    async def mock_execute(query, max_results):
+    async def mock_execute(*args, **kwargs):
         return mock_results
     monkeypatch.setattr(tool, "_execute_search", mock_execute)
 
-    # First call will execute and populate cache
-    res1 = await tool.search("CBSE Class 10 edtech market", max_results=2)
-    assert "results" in res1
-    assert len(res1["results"]) > 0
-    assert res1.get("cached") is False
+    async def _test():
+        # First call will execute and populate cache
+        res1 = await tool.search("CBSE Class 10 edtech market", max_results=2)
+        assert "results" in res1
+        assert len(res1["results"]) > 0
+        assert res1.get("cached") is False
 
-    # Second identical query must hit cache without invoking search provider
-    async def should_not_be_called(query, max_results):
-        raise AssertionError("_execute_search should not be called on cache hit")
-    monkeypatch.setattr(tool, "_execute_search", should_not_be_called)
+        # Second identical query must hit cache without invoking search provider
+        async def should_not_be_called(*args, **kwargs):
+            raise AssertionError("_execute_search should not be called on cache hit")
+        monkeypatch.setattr(tool, "_execute_search", should_not_be_called)
 
-    res2 = await tool.search("CBSE Class 10 edtech market", max_results=2)
-    assert res2["cached"] is True
-    assert res2["results"] == mock_results
+        res2 = await tool.search("CBSE Class 10 edtech market", max_results=2)
+        assert res2["cached"] is True
+        assert res2["results"] == res1["results"]
+        assert res2["results"][0]["url"] == mock_results[0]["url"]
+        assert res2["results"][0]["retrieved_at"]
+
+    asyncio.run(_test())

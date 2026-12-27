@@ -4,6 +4,7 @@ import pytest
 from pptx import Presentation
 
 from backend.app.exporters.markdown_exporter import MarkdownExporter
+from backend.app.exporters.csv_exporter import CSVExporter
 from backend.app.exporters.pptx_exporter import PPTXExporter
 from backend.app.exporters.pdf_exporter import PDFExporter
 from backend.app.exporters.manager import ExportManager
@@ -100,6 +101,10 @@ def test_pptx_export(sample_state):
         # Verify PPTX structure
         prs = Presentation(out_path)
         assert len(prs.slides) == 10
+        for exported, original in zip(prs.slides, sample_state["pitch"]["slides"]):
+            text = " ".join(shape.text for shape in exported.shapes if shape.has_text_frame)
+            assert all(bullet in text for bullet in original["bullets"])
+            assert exported.notes_slide.notes_text_frame.text == original["speaker_notes"]
         # Check notes
         assert prs.slides[0].notes_slide.notes_text_frame.text != ""
 
@@ -257,5 +262,29 @@ def test_markdown_table_cell_and_url_sanitization():
     assert "Comp \\| Split" in md_content
     assert "Auth \\| SSO" in md_content
     assert "DB \\| Storage" in md_content
+
+
+def test_evidence_survives_downloads(sample_state):
+    source = {"id": "N1", "kind": "user_note", "url": "https://publisher.test/pilot",
+              "publisher": "publisher.test", "excerpt": "=UnverifiedPilotNote"}
+    sample_state["fact_check"] = {"evidence": [source]}
+    md = MarkdownExporter().generate("local", sample_state)
+    csv = CSVExporter().generate("local", sample_state).getvalue().decode("utf8")
+    assert "'=UnverifiedPilotNote" in csv
+    deck = Presentation(PPTXExporter().generate("local", sample_state))
+    notes = deck.slides[-1].notes_slide.notes_text_frame.text
+    for document in (md, csv, notes):
+        for key in ("id", "url", "kind", "excerpt"):
+            assert source[key] in document
+
+
+def test_pdf_includes_source_material(sample_state):
+    import pytest
+    reader = pytest.importorskip("pypdf").PdfReader
+    sample_state["fact_check"] = {"evidence": [dict(id="N1", kind="user_note", publisher="publisher.test",
+        url="https://publisher.test/pilot", excerpt="UnverifiedPilotNote")]}
+    pdf = reader(PDFExporter().generate("local", sample_state))
+    text = "".join(page.extract_text() for page in pdf.pages)
+    assert "UnverifiedPilotNote" in text and "user_note" in text
 
 

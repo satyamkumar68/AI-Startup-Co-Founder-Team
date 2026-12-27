@@ -40,16 +40,10 @@ def test_market_analyst_output_valid():
     assert output.tam.estimated is True
 
 
-def test_market_analyst_fails_under_5_competitors():
-    with pytest.raises(ValidationError):
-        MarketAnalystOutput(
-            tam=MarketMetric(value="$50B"),
-            sam=MarketMetric(value="$10B"),
-            som=MarketMetric(value="$500M"),
-            competitors=[CompetitorItem(name="C1", description="desc")],  # Only 1 competitor, needs >= 5
-            risks=["R1", "R2", "R3"],
-            sources=["https://example.com"]
-        )
+def test_market_allows_missing_evidence():
+    report = MarketAnalystOutput(tam={}, sam={}, som={}, risks=["a", "b", "c"])
+    assert report.tam.value == "Unknown"
+    assert report.competitors == report.sources == []
 
 
 def test_market_analyst_fails_under_3_risks():
@@ -186,7 +180,7 @@ def test_run_create_request_validation():
         RunCreateRequest(idea="Short")
 
 
-def test_single_agent_deliverables_normalization_from_abbreviated_llm_output():
+def test_single_agent_rejects_incomplete_packages_instead_of_padding():
     from backend.app.agents.single_agent import SingleAgentDeliverables
 
     raw_abbreviated = {
@@ -218,16 +212,8 @@ def test_single_agent_deliverables_normalization_from_abbreviated_llm_output():
         }
     }
 
-    deliverables = SingleAgentDeliverables.model_validate(raw_abbreviated)
-    assert deliverables.market.tam.value == "Global e-commerce market $15B"
-    assert len(deliverables.market.competitors) >= 5
-    assert len(deliverables.market.risks) >= 3
-    assert len(deliverables.prd.personas) >= 2
-    assert len(deliverables.prd.user_stories) >= 3
-    assert len(deliverables.architecture.stack) >= 3
-    assert deliverables.architecture.stack[0].technology == "React"
-    assert len(deliverables.pitch.slides) == 10
-    assert deliverables.pitch.slides[0].slide_number == 1
-    assert len(deliverables.pitch.slides[0].bullets) >= 2
-    assert deliverables.pitch.slides[0].speaker_notes != ""
+    with pytest.raises(ValidationError):
+        SingleAgentDeliverables.model_validate(raw_abbreviated)
+    assert len(raw_abbreviated["market"]["competitors"]) == 2
+    assert "sources" not in raw_abbreviated["market"]
 

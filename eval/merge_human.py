@@ -6,9 +6,9 @@ from typing import Dict, Any, List
 
 
 def merge_human_scores(
-    csv_path: str = "eval/human_scoring/blinded_scoring_sheet.csv",
-    key_mapping_path: str = "eval/human_scoring/.key_mapping.json",
-    output_summary_path: str = "eval/results/human_evaluation_summary.json"
+    csv_path: str,
+    key_mapping_path: str,
+    output_summary_path: str
 ) -> Dict[str, Any]:
     """Ingest blinded human scoring CSV, unblind using key mapping, and compute statistics.
     
@@ -101,4 +101,12 @@ def merge_human_scores(
 
 
 if __name__ == "__main__":
-    merge_human_scores()
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description="Summarize one review batch")
+    parser.add_argument("batch", type=Path)
+    batch = parser.parse_args().batch
+    if not (batch / "review.csv").is_file() or not (batch / "private/key.json").is_file():
+        parser.error("Missing review.csv or private/key.json")
+    merge_human_scores(str(batch / "review.csv"), str(batch / "private/key.json"), str(batch / "summary.json"))

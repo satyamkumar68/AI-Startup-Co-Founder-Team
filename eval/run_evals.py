@@ -277,38 +277,15 @@ def generate_markdown_report(summary: Dict[str, Any], output_path: str) -> None:
     deb = summary["with_debate"]
     nodeb = summary["without_debate"]
 
-    score_diff = deb["avg_ceo_score"] - nodeb["avg_ceo_score"]
-    score_pct = round((score_diff / nodeb["avg_ceo_score"]) * 100, 1) if nodeb["avg_ceo_score"] else 0
+    label = "Offline simulation" if summary["mock_mode"] else "Live execution"
+    md = f"""# Legacy comparison — {label}
 
-    md = f"""# AI Startup Co-Founder Team - Evaluation Benchmark Report
+Model configuration: {summary['model']}
 
-**Date:** {datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}  
-**Model:** `{summary['model']}`  
-**Mock Mode:** `{summary['mock_mode']}`  
-**Evaluated Ideas:** {summary['total_ideas']}  
+Mock runs use scripted fixtures. CEO scores are internal ratings. This comparison
+cannot establish an independent quality improvement.
 
----
-
-## Executive Summary: Debate vs. Non-Debate Protocol
-
-| Metric | With Peer Debate (2 Rounds) | Without Debate (Linear Flow) | Delta | Impact |
-| :--- | :---: | :---: | :---: | :---: |
-| **Avg. CEO Rubric Score** | **{deb['avg_ceo_score']} / 10.0** | {nodeb['avg_ceo_score']} / 10.0 | **+{score_diff:.2f} ({score_pct}%)** | 🟢 Higher Quality & Consistency |
-| **Schema Validity Rate** | **{deb['schema_validity_pct']}%** | {nodeb['schema_validity_pct']}% | 0.0% | 🟢 100% Pydantic Compliant |
-| **Citation Validity Rate** | **{deb['citation_validity_pct']}%** | {nodeb['citation_validity_pct']}% | 0.0% | 🟢 Every TAM/SAM Source Backed |
-| **Avg. Latency (s)** | {deb['avg_latency_sec']}s | {nodeb['avg_latency_sec']}s | +{deb['avg_latency_sec'] - nodeb['avg_latency_sec']:.1f}s | 🟡 ~1.8x Execution Time for Critique |
-| **Avg. Cost ($ USD)** | ${deb['avg_cost_usd']:.4f} | ${nodeb['avg_cost_usd']:.4f} | +${deb['avg_cost_usd'] - nodeb['avg_cost_usd']:.4f} | 🟢 Free with Local Ollama ($0.00) |
-
----
-
-## Key Findings
-1. **Peer Debate elevates deliverable quality:** Critique and rebuttal loops between Analyst, PM, and Architect consistently raised average CEO scores from **{nodeb['avg_ceo_score']}** to **{deb['avg_ceo_score']}**.
-2. **Schema & Citation Rigor:** Both pipelines maintain 100% valid JSON conforming to strict Pydantic models.
-3. **Local Ollama Zero-Cost Economics:** When running locally with `qwen3:4b` or `qwen2.5-coder`, the debate protocol incurs **$0.00** API expenditure.
-
----
-
-## Per-Idea Benchmark Results
+## Per-idea results
 
 ### With Debate Protocol
 | ID | Title | CEO Score | Latency | Tokens | Cost ($) |
@@ -325,8 +302,8 @@ def generate_markdown_report(summary: Dict[str, Any], output_path: str) -> None:
     for r in nodeb["runs"]:
         md += f"| `{r['id']}` | {r['title']} | {r['ceo_score']} | {r['latency_sec']}s | {r['tokens']:,} | ${r['cost_usd']:.4f} |\n"
 
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    with open(output_path, "x", encoding="utf-8") as f:
         f.write(md)
 
     print(f"\n[+] Evaluation Report successfully written to: {output_path}")
@@ -334,13 +311,17 @@ def generate_markdown_report(summary: Dict[str, Any], output_path: str) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="Run benchmark evaluations on co-founder team.")
-    parser.add_argument("--ideas", default=os.path.join(project_root, "evals", "ideas.json"), help="Path to ideas JSON")
+    parser.add_argument("--ideas", default=os.path.join(project_root, "eval", "ideas.json"), help="Path to ideas JSON")
     parser.add_argument("--limit", type=int, default=10, help="Number of ideas to evaluate")
     parser.add_argument("--model", default="ollama:qwen3:4b", help="Model to evaluate")
     parser.add_argument("--mock", action="store_true", help="Run with mock responses for fast deterministic evaluation")
-    parser.add_argument("--output", default=os.path.join(project_root, "evals", "evaluation_report.md"), help="Report output path")
+    parser.add_argument("--output", default=None, help="Report output path")
     args = parser.parse_args()
 
+    if not args.output:
+        kind = "offline" if args.mock else "live"
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        args.output = os.path.join(project_root, "eval", "results", kind, stamp, "legacy.md")
     evaluator = CoFounderEvaluator(model=args.model, mock_mode=args.mock)
     summary = asyncio.run(evaluator.run_benchmark(args.ideas, limit=args.limit))
     generate_markdown_report(summary, args.output)
@@ -349,12 +330,12 @@ def main():
     deb = summary["with_debate"]
     nodeb = summary["without_debate"]
     print("\n" + "=" * 60)
-    print("BENCHMARK SUMMARY (Debate vs. Non-Debate)")
+    print("OFFLINE SIMULATION" if args.mock else "LIVE EXECUTION")
     print("=" * 60)
     print(f"Ideas Evaluated:            {summary['total_ideas']}")
     print(f"Avg CEO Score (With Debate):   {deb['avg_ceo_score']} / 10.0")
     print(f"Avg CEO Score (No Debate):     {nodeb['avg_ceo_score']} / 10.0")
-    print(f"Quality Lift:                  +{deb['avg_ceo_score'] - nodeb['avg_ceo_score']:.2f}")
+    print(f"Score difference:             {deb['avg_ceo_score'] - nodeb['avg_ceo_score']:.2f}")
     print(f"Schema Validity:               {deb['schema_validity_pct']}%")
     print(f"Avg Latency (Debate):          {deb['avg_latency_sec']}s")
     print(f"Avg Latency (No Debate):       {nodeb['avg_latency_sec']}s")

@@ -94,6 +94,8 @@ def test_blinded_human_scoring_workflow(tmp_path):
     generate_blinded_template(sample_runs, output_csv_path=csv_path, key_mapping_path=key_path)
     assert os.path.exists(csv_path)
     assert os.path.exists(key_path)
+    with pytest.raises(FileExistsError):
+        generate_blinded_template(sample_runs, output_csv_path=csv_path, key_mapping_path=key_path)
 
     # 2. Before scores are filled
     res_empty = merge_human_scores(csv_path, key_path, summary_path)

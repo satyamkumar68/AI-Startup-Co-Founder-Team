@@ -1,0 +1,5 @@
+{"id":"baseline-1","title":"Dental receptionist","quality_tier":"example","idea":"AI Voice Receptionist for Dental Practices that handles 24/7 inbound emergency calls, insurance pre-checks, and syncs appointments with Dentrix and Open Dental EHRs."}
+{"id":"baseline-2","title":"Invoice reconciliation","quality_tier":"example","idea":"Autonomous 3-Way Invoice Reconciliation Agent for mid-market manufacturing companies that matches Purchase Orders, Goods Received Notes (GRN), and vendor invoices, flagging line-item price creep."}
+{"id":"baseline-3","title":"Maintenance dispatch","quality_tier":"example","idea":"Autonomous Property Maintenance Dispatcher for residential landlords that ingests tenant issue photos, verifies severity via vision AI, generates trade-specific contractor scopes, and collects competitive quotes."}
+{"id":"baseline-4","title":"Vague input","quality_tier":"vague","idea":"An app that helps people with their work."}
+{"id":"baseline-5","title":"Weak value proposition","quality_tier":"weak","idea":"A paid daily email that sends everyone the same random number, with no other features."}

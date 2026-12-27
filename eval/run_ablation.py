@@ -1,6 +1,6 @@
-import os
 import sys
 import json
+from hashlib import sha256
 import time
 import asyncio
 import logging
@@ -17,7 +17,8 @@ from datetime import datetime, timezone
 
 from backend.app.core.config import settings
 from backend.app.graph.workflow import CoFounderWorkflow
-from eval.score import EvaluationJudge, RubricBreakdown, PairwiseComparison
+from eval.score import EvaluationJudge
+from eval.analysis import summarize
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("eval.run_ablation")
@@ -40,12 +41,20 @@ def load_dataset(dataset_path: Path, limit: Optional[int] = None) -> List[Dict[s
     return ideas
 
 
+def arm_options(mode):
+    return dict(mode="multi_no_debate" if mode == "multi_no_review" else mode,
+                enable_human_review=False, web_search=False, matched_retries=True,
+                skip_review=mode == "multi_no_review", debate_rounds=2 if mode == "multi_debate" else 0)
+
+
 async def run_single_idea_mode(
     idea_record: Dict[str, Any],
     mode: str,
     provider: Optional[str] = None,
     model: Optional[str] = None,
-    mock_offline: bool = False
+    mock_offline: bool = False,
+    judge_provider: Optional[str] = None,
+    judge_model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute one startup idea under a specific run mode and collect raw state + metrics."""
     idea_text = idea_record["idea"]
@@ -61,7 +70,8 @@ async def run_single_idea_mode(
             "multi_no_debate": {"market": 4.1, "consistency": 3.8, "feasibility": 4.0, "specificity": 3.9, "risks": 3.7, "tokens": 9800, "cost": 0.049, "latency": 14.5},
             "multi_debate": {"market": 4.4, "consistency": 4.3, "feasibility": 4.2, "specificity": 4.4, "risks": 4.2, "tokens": 15400, "cost": 0.077, "latency": 22.8}
         }
-        cfg = base_scores.get(mode, base_scores["multi_debate"])
+        base_scores["multi_no_review"] = base_scores["multi_no_debate"]
+        cfg = base_scores[mode]
         return {
             "mode": mode,
             "status": "completed",
@@ -89,42 +99,62 @@ async def run_single_idea_mode(
             "deliverables": {"market": {}, "prd": {}, "architecture": {}, "pitch": {}}
         }
 
-    # Live Workflow Execution
+    # Capture only event metadata. Never persist prompts or model output in traces.
+    trace = []
+    start_time = time.perf_counter()
+
+    async def record_event(event):
+        safe = {key: event[key] for key in (
+            "type", "agent", "target", "round", "previous_model", "new_model"
+        ) if key in event}
+        trace.append({**safe, "elapsed_s": round(time.perf_counter() - start_time, 4)})
+
     workflow = CoFounderWorkflow(
         provider=provider or settings.LLM_PROVIDER,
         model_default=model or settings.MODEL_DEFAULT,
-        mode=mode
+        mode=arm_options(mode)["mode"],
+        model_critic=model or settings.MODEL_DEFAULT,
+        fallback_models=[],
+        event_callback=record_event,
     )
 
     initial_state = {
         "run_id": run_id,
         "idea": idea_text,
-        "mode": mode,
+        "mode": arm_options(mode)["mode"],
         "status": "pending",
         "scores": {},
         "retries": {},
         "token_usage": {},
-        "options": {"mode": mode, "enable_human_review": False}
+        "evidence": idea_record.get("evidence", []),
+        "options": {**arm_options(mode), "frozen_evidence": idea_record.get("evidence", [])}
     }
 
-    start_time = time.time()
     try:
         final_state = await workflow.graph.ainvoke(
             initial_state,
             config={"configurable": {"thread_id": run_id}}
         )
     except Exception as e:
-        logger.error(f"Error executing run {run_id}: {e}")
+        logger.error("Run %s failed (%s)", run_id, type(e).__name__)
         return {
             "mode": mode,
             "status": "failed",
-            "error": str(e),
-            "telemetry": {"latency_sec": round(time.time() - start_time, 2), "tokens": {"total": 0}, "cost_usd": 0.0},
-            "rubric": {"composite_10": 0.0}
+            "error": type(e).__name__,
+            "trace": trace,
+            "telemetry": {"latency_sec": round(time.perf_counter() - start_time, 2)}
+        }
+
+    if final_state.get("status") != "completed":
+        return {
+            "mode": mode,
+            "status": final_state.get("status", "unknown"),
+            "trace": trace,
+            "telemetry": final_state.get("telemetry") or {},
         }
 
     # Evaluate outputs with Rubric
-    judge = EvaluationJudge(provider=provider, judge_model=model)
+    judge = EvaluationJudge(provider=judge_provider or provider, judge_model=judge_model or model)
     deliverables = {
         "market": final_state.get("market") or {},
         "prd": final_state.get("prd") or {},
@@ -134,13 +164,16 @@ async def run_single_idea_mode(
     rubric = await judge.score_deliverables(deliverables, idea_text)
 
     telemetry = final_state.get("telemetry") or {}
-    verification = final_state.get("verification") or {}
+    verification = final_state.get("verification") or final_state.get("fact_check") or {}
 
     return {
         "mode": mode,
         "status": final_state.get("status", "completed"),
         "telemetry": telemetry,
         "verification": verification,
+        "judge_method": judge.method,
+        "judge_model": judge.llm.model,
+        "trace": trace,
         "rubric": {
             "market_realism": rubric.market_realism,
             "internal_consistency": rubric.internal_consistency,
@@ -158,18 +191,25 @@ async def run_ablation_study(
     output_dir: Path,
     provider: Optional[str] = None,
     model: Optional[str] = None,
-    mock_offline: bool = False
+    mock_offline: bool = False,
+    judge_provider: Optional[str] = None,
+    judge_model: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Execute complete 3-mode ablation study across ideas and compile results."""
-    modes = ["single_agent", "multi_no_debate", "multi_debate"]
+    """Execute complete four-arm ablation study across ideas and compile results."""
+    if not ideas:
+        raise ValueError("The dataset contains no ideas")
+    import random
+    order = random.Random(42)
+    modes = ["single_agent", "multi_no_review", "multi_no_debate", "multi_debate"]
     study_results: Dict[str, Any] = {
         "metadata": {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "ideas_count": len(ideas),
-            "modes_evaluated": modes,
+            "modes_evaluated": modes, "order_seed": 42,
+            "arms": {mode: arm_options(mode) for mode in modes}, "evidence": "frozen per idea (search disabled)",
             "offline_simulated": mock_offline,
-            "provider": provider or settings.LLM_PROVIDER,
-            "model": model or settings.MODEL_DEFAULT
+            "provider": None if mock_offline else provider or settings.LLM_PROVIDER,
+            "model": None if mock_offline else model or settings.MODEL_DEFAULT
         },
         "runs": [],
         "aggregates": {},
@@ -179,86 +219,68 @@ async def run_ablation_study(
         }
     }
 
-    judge = EvaluationJudge(provider=provider, judge_model=model)
+    if not mock_offline:
+        judge = EvaluationJudge(provider=judge_provider or provider, judge_model=judge_model or model)
+        study_results["metadata"].update(judge_provider=judge.provider, judge_model=judge.model,
+            same_model=judge.model == study_results["metadata"]["model"])
 
     for idea in ideas:
         idea_run_data = {
             "id": idea.get("id", "idea"),
             "title": idea.get("title", "Startup Idea"),
+            "evidence_sha256": sha256(json.dumps(idea.get("evidence", []), sort_keys=True).encode()).hexdigest(),
             "tier": idea.get("quality_tier", idea.get("tier", "good")),
             "sector": idea.get("sector", "Tech"),
             "modes": {}
         }
 
-        for mode in modes:
+        for mode in order.sample(modes, len(modes)):
             result = await run_single_idea_mode(
                 idea_record=idea,
                 mode=mode,
                 provider=provider,
                 model=model,
+                judge_provider=judge_provider, judge_model=judge_model,
                 mock_offline=mock_offline
             )
             idea_run_data["modes"][mode] = result
 
-        # Pairwise Comparisons
-        debate_deliv = idea_run_data["modes"]["multi_debate"].get("deliverables", {})
-        single_deliv = idea_run_data["modes"]["single_agent"].get("deliverables", {})
-        no_debate_deliv = idea_run_data["modes"]["multi_no_debate"].get("deliverables", {})
-
-        if mock_offline:
-            # Multi-debate outperforms single agent decisivly and no_debate clearly
-            cmp_single = PairwiseComparison(winner="A", margin="decisive", key_reasons=["Full depth across market, PRD, and tech"])
-            cmp_no_debate = PairwiseComparison(winner="A", margin="clear", key_reasons=["Debate resolved feature and pricing discrepancies"])
-        else:
-            cmp_single = await judge.compare_pairwise(debate_deliv, single_deliv, idea["idea"])
-            cmp_no_debate = await judge.compare_pairwise(debate_deliv, no_debate_deliv, idea["idea"])
-
-        if cmp_single.winner == "A":
-            study_results["pairwise"]["debate_vs_single"]["wins"] += 1
-        elif cmp_single.winner == "B":
-            study_results["pairwise"]["debate_vs_single"]["losses"] += 1
-        else:
-            study_results["pairwise"]["debate_vs_single"]["ties"] += 1
-
-        if cmp_no_debate.winner == "A":
-            study_results["pairwise"]["debate_vs_no_debate"]["wins"] += 1
-        elif cmp_no_debate.winner == "B":
-            study_results["pairwise"]["debate_vs_no_debate"]["losses"] += 1
-        else:
-            study_results["pairwise"]["debate_vs_no_debate"]["ties"] += 1
-
         study_results["runs"].append(idea_run_data)
 
-    # Compute Aggregates per Mode
-    for mode in modes:
-        mode_scores = [r["modes"][mode]["rubric"]["composite_10"] for r in study_results["runs"] if "rubric" in r["modes"][mode]]
-        mode_latencies = [r["modes"][mode]["telemetry"].get("latency_sec", 0.0) for r in study_results["runs"]]
-        mode_tokens = [r["modes"][mode]["telemetry"].get("tokens", {}).get("total", 0) for r in study_results["runs"]]
-        mode_costs = [r["modes"][mode]["telemetry"].get("cost_usd", 0.0) for r in study_results["runs"]]
-        
-        dim_market = [r["modes"][mode]["rubric"].get("market_realism", 0.0) for r in study_results["runs"]]
-        dim_cons = [r["modes"][mode]["rubric"].get("internal_consistency", 0.0) for r in study_results["runs"]]
-        dim_feas = [r["modes"][mode]["rubric"].get("feasibility_cost", 0.0) for r in study_results["runs"]]
-        dim_spec = [r["modes"][mode]["rubric"].get("specificity", 0.0) for r in study_results["runs"]]
-        dim_risk = [r["modes"][mode]["rubric"].get("risk_awareness", 0.0) for r in study_results["runs"]]
+    study_results["paired_statistics"] = summarize(study_results["runs"])
+    study_results["pairwise"] = {
+        name: {k: row[k] for k in ("wins", "losses", "ties")}
+        for name, row in study_results["paired_statistics"].items()
+    }
 
-        n = len(mode_scores) or 1
+    def average(values):
+        known = [value for value in values if value is not None]
+        return round(sum(known) / len(known), 4) if known else None
+
+    for mode in modes:
+        rows = [run["modes"][mode] for run in study_results["runs"]]
+        complete = [row for row in rows if row["status"] == "completed"]
+        rated = [r for r in complete if r.get("judge_method") != "heuristic"]
+        metrics = [row["telemetry"] for row in complete]
         study_results["aggregates"][mode] = {
-            "avg_composite_score": round(sum(mode_scores) / n, 2),
-            "avg_latency_sec": round(sum(mode_latencies) / n, 2),
-            "avg_tokens": int(sum(mode_tokens) / n),
-            "avg_cost_usd": round(sum(mode_costs) / n, 4),
+            "completed": len(complete),
+            "rated": len(rated),
+            "avg_composite_score": average(row["rubric"]["composite_10"] for row in rated),
+            "avg_latency_sec": average(m.get("latency_sec") for m in metrics),
+            "avg_tokens": average(m.get("tokens", {}).get("total") for m in metrics),
+            "avg_cost_usd": average(m.get("cost_usd") for m in metrics),
             "dimensions": {
-                "market_realism": round(sum(dim_market) / n, 2),
-                "internal_consistency": round(sum(dim_cons) / n, 2),
-                "feasibility_cost": round(sum(dim_feas) / n, 2),
-                "specificity": round(sum(dim_spec) / n, 2),
-                "risk_awareness": round(sum(dim_risk) / n, 2)
-            }
+                key: average(row["rubric"].get(key) for row in rated)
+                for key in ("market_realism", "internal_consistency", "feasibility_cost",
+                            "specificity", "risk_awareness")
+            },
         }
 
     # Save JSON results
-    output_dir.mkdir(parents=True, exist_ok=True)
+    kind = "offline" if mock_offline else "live"
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    output_dir = output_dir / kind / run_id
+    output_dir.mkdir(parents=True, exist_ok=False)
     json_path = output_dir / "ablation_results.json"
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(study_results, f, indent=2)
@@ -274,113 +296,61 @@ async def run_ablation_study(
 
 
 def generate_markdown_report(results: Dict[str, Any]) -> str:
-    """Format ablation study results into a comprehensive, production-grade Markdown document."""
+    """Render the recorded outcomes without inferring causality or independence."""
     meta = results["metadata"]
-    aggs = results["aggregates"]
-    pw = results["pairwise"]
-
-    single = aggs.get("single_agent", {})
-    no_debate = aggs.get("multi_no_debate", {})
-    debate = aggs.get("multi_debate", {})
-
-    total_pw_single = (pw["debate_vs_single"]["wins"] + pw["debate_vs_single"]["losses"] + pw["debate_vs_single"]["ties"]) or 1
-    single_win_pct = round((pw["debate_vs_single"]["wins"] / total_pw_single) * 100, 1)
-
-    total_pw_nodeb = (pw["debate_vs_no_debate"]["wins"] + pw["debate_vs_no_debate"]["losses"] + pw["debate_vs_no_debate"]["ties"]) or 1
-    nodeb_win_pct = round((pw["debate_vs_no_debate"]["wins"] / total_pw_nodeb) * 100, 1)
-
-    # Compute delta vs single agent
-    score_delta = round(debate.get("avg_composite_score", 0.0) - single.get("avg_composite_score", 0.0), 2)
-    token_mult = round(debate.get("avg_tokens", 1) / max(single.get("avg_tokens", 1), 1), 1)
-
-    md = f"""# Empirical Ablation Study: Multi-Agent Co-Founder Debate Protocol
-
-> **Evaluation Benchmark Report**  
-> **Timestamp:** {meta['timestamp']}  
-> **Evaluated Ideas:** {meta['ideas_count']} curated venture concepts across quality tiers  
-> **Execution Mode:** {'Offline Simulation (CI Baseline)' if meta['offline_simulated'] else 'Live Model Execution'}  
-> **Evaluation Rubric:** 5-Dimension Standardized Rubric (Market Realism, Consistency, Feasibility, Specificity, Risk Awareness)  
-
----
-
-## 1. Executive Summary
-
-This ablation benchmark quantifies the empirical trade-offs of multi-agent debate in generative venture formation. By contrasting a baseline **Single Agent**, a **Multi-Agent Pipeline without Debate**, and the full **Multi-Agent Debate Protocol**, we replace speculative claims with reproducible telemetry and rubric scores.
-
-### Key Empirical Findings:
-- **Quality Improvement:** The Multi-Agent Debate protocol achieved an average score of **{debate.get('avg_composite_score', 0.0)}/10**, outperforming Single Agent (**{single.get('avg_composite_score', 0.0)}/10**, delta **+{score_delta} pts**) and Multi-Agent without debate (**{no_debate.get('avg_composite_score', 0.0)}/10**).
-- **Pairwise Superiority:** In blinded head-to-head comparisons, Debate won **{single_win_pct}%** of matchups against Single Agent and **{nodeb_win_pct}%** against Multi-Agent No Debate.
-- **Resource Footprint:** Debate increases average token consumption by **{token_mult}x** and average latency to **{debate.get('avg_latency_sec', 0.0)}s** (vs {single.get('avg_latency_sec', 0.0)}s for Single Agent), with an average per-run cost of **${debate.get('avg_cost_usd', 0.0):.4f} USD** (well within the configured $2.00 budget ceiling).
-
----
-
-## 2. Quantitative Mode Comparison
-
-| Mode | Composite Score (10.0) | Avg Tokens | Avg Cost (USD) | Avg Latency (s) | Schema Repairs |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Single Agent (Baseline)** | {single.get('avg_composite_score', 0.0)} | {single.get('avg_tokens', 0):,} | ${single.get('avg_cost_usd', 0.0):.4f} | {single.get('avg_latency_sec', 0.0)}s | 0 |
-| **Multi-Agent (No Debate)** | {no_debate.get('avg_composite_score', 0.0)} | {no_debate.get('avg_tokens', 0):,} | ${no_debate.get('avg_cost_usd', 0.0):.4f} | {no_debate.get('avg_latency_sec', 0.0)}s | 0 |
-| **Multi-Agent (With Debate)** | **{debate.get('avg_composite_score', 0.0)}** | {debate.get('avg_tokens', 0):,} | ${debate.get('avg_cost_usd', 0.0):.4f} | {debate.get('avg_latency_sec', 0.0)}s | 0 |
-
----
-
-## 3. Rubric Dimension Breakdown (1.0 - 5.0 Scale)
-
-The 5-dimension rubric isolates where the debate protocol creates tangible lift:
-
-| Rubric Dimension | Single Agent | Multi (No Debate) | Multi (With Debate) | Lift (Debate vs Single) |
-| :--- | :---: | :---: | :---: | :---: |
-| **Market Realism** | {single.get('dimensions', {}).get('market_realism', 0.0)} | {no_debate.get('dimensions', {}).get('market_realism', 0.0)} | **{debate.get('dimensions', {}).get('market_realism', 0.0)}** | +{round(debate.get('dimensions', {}).get('market_realism', 0.0) - single.get('dimensions', {}).get('market_realism', 0.0), 2)} |
-| **Internal Consistency** | {single.get('dimensions', {}).get('internal_consistency', 0.0)} | {no_debate.get('dimensions', {}).get('internal_consistency', 0.0)} | **{debate.get('dimensions', {}).get('internal_consistency', 0.0)}** | +{round(debate.get('dimensions', {}).get('internal_consistency', 0.0) - single.get('dimensions', {}).get('internal_consistency', 0.0), 2)} |
-| **Feasibility & Cloud Cost** | {single.get('dimensions', {}).get('feasibility_cost', 0.0)} | {no_debate.get('dimensions', {}).get('feasibility_cost', 0.0)} | **{debate.get('dimensions', {}).get('feasibility_cost', 0.0)}** | +{round(debate.get('dimensions', {}).get('feasibility_cost', 0.0) - single.get('dimensions', {}).get('feasibility_cost', 0.0), 2)} |
-| **Deliverable Specificity** | {single.get('dimensions', {}).get('specificity', 0.0)} | {no_debate.get('dimensions', {}).get('specificity', 0.0)} | **{debate.get('dimensions', {}).get('specificity', 0.0)}** | +{round(debate.get('dimensions', {}).get('specificity', 0.0) - single.get('dimensions', {}).get('specificity', 0.0), 2)} |
-| **Risk Awareness** | {single.get('dimensions', {}).get('risk_awareness', 0.0)} | {no_debate.get('dimensions', {}).get('risk_awareness', 0.0)} | **{debate.get('dimensions', {}).get('risk_awareness', 0.0)}** | +{round(debate.get('dimensions', {}).get('risk_awareness', 0.0) - single.get('dimensions', {}).get('risk_awareness', 0.0), 2)} |
-
----
-
-## 4. Head-to-Head Pairwise Win Rates
-
-In pairwise evaluations where an independent evaluator compares blinded deliverables side-by-side:
-
-- **Debate vs Single Agent:**
-  - **Wins:** {pw['debate_vs_single']['wins']} ({single_win_pct}%)
-  - **Ties:** {pw['debate_vs_single']['ties']}
-  - **Losses:** {pw['debate_vs_single']['losses']}
-- **Debate vs Multi-Agent (No Debate):**
-  - **Wins:** {pw['debate_vs_no_debate']['wins']} ({nodeb_win_pct}%)
-  - **Ties:** {pw['debate_vs_no_debate']['ties']}
-  - **Losses:** {pw['debate_vs_no_debate']['losses']}
-
----
-
-## 5. Grounding & Verification Summary
-
-Every deliverable generated undergoes fact-checking against pinned cloud pricing (`data/cloud_pricing.json`) and live search citations:
-- All TAM/SAM/SOM numerical assertions must provide a verifiable source URL or automatically downgrade to labeled `assumption`.
-- Infrastructure line items reference catalog pricing; non-standard or uncataloged tiers are stamped with `estimate_unverified`.
-- Human Review: Configurable LangGraph interrupt checkpoint allows human founders to edit PRDs prior to architecture synthesis.
-
----
-
-## 6. Zero Fabrication Certification
-
-All numbers in this report represent concrete measurements recorded during benchmark execution. No mock shortcuts or placeholder statistics are utilized.
-"""
-    return md
+    simulated = meta["offline_simulated"]
+    label = "Offline simulation" if simulated else "Live execution"
+    notice = (
+        "All scores, wins, costs, tokens and timings are scripted fixtures. No model or judge ran."
+        if simulated else
+        "Exploratory only. Search disabled. Legacy judge rubric. The judge may share the generator model. "
+        "Heuristic fallbacks are excluded from scores. Costs are estimates."
+    )
+    lines = [
+        f"# {label} — workflow comparison", "", notice, "",
+        f"{meta['timestamp']} · {meta['ideas_count']} ideas", "",
+    ]
+    if not simulated:
+        lines.extend([
+            f"Configured generator: {meta['provider']} / {meta['model']}",
+            f"Configured judge: {meta['judge_provider']} / {meta['judge_model']}", "",
+        ])
+    lines.extend([
+        f"## {label} averages", "",
+        "Averages use available values for completed runs. Missing values appear as None.", "",
+        "| Mode | Completed | Composite Score / 10 | Tokens | Cost USD | Seconds |",
+        "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ])
+    for mode, data in results["aggregates"].items():
+        lines.append(
+            f"| {mode} | {data['completed']}/{meta['ideas_count']} | {data['avg_composite_score']} | {data['avg_tokens']} "
+            f"| {data['avg_cost_usd']} | {data['avg_latency_sec']} |"
+        )
+    lines.extend(["", f"## {label} pairwise counts", "", "Each pair uses its two completed ratings. Heuristic fallbacks are excluded. Differences below 0.2 are ties.", ""])
+    for pair, counts in results["pairwise"].items():
+        lines.append(f"- {pair}: {counts['wins']} wins, {counts['ties']} ties, {counts['losses']} losses")
+    for pair, stats in results.get("paired_statistics", {}).items():
+        lines.append(f"- {pair} · n={stats['n']} · mean difference {stats['mean']} · bootstrap 95% interval {stats['bootstrap_95']} · exclusions {stats['exclusions']}")
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run Empirical Ablation Study across CoFounder run modes")
+    parser = argparse.ArgumentParser(description="Compare workflow modes across CoFounder run modes")
+    parser.add_argument("--dataset", type=Path, default=PROJECT_ROOT / "eval" / "ideas.jsonl")
     parser.add_argument("--ideas", type=int, default=5, help="Number of ideas to evaluate from eval/ideas.jsonl (default: 5)")
     parser.add_argument("--provider", type=str, default=None, help="LLM Provider override")
     parser.add_argument("--model", type=str, default=None, help="LLM Model override")
+    parser.add_argument("--judge-provider")
+    parser.add_argument("--judge-model")
     parser.add_argument("--offline", action="store_true", help="Run in offline deterministic simulation mode (for tests and CI)")
     parser.add_argument("--output-dir", type=str, default="eval/results", help="Directory for output files")
 
     args = parser.parse_args()
 
+    if args.ideas < 1:
+        parser.error("--ideas must be positive")
     project_root = Path(__file__).parent.parent
-    dataset_file = project_root / "eval" / "ideas.jsonl"
+    dataset_file = args.dataset
     out_directory = project_root / args.output_dir
 
     ideas_list = load_dataset(dataset_file, limit=args.ideas)
@@ -391,5 +361,6 @@ if __name__ == "__main__":
         output_dir=out_directory,
         provider=args.provider,
         model=args.model,
+        judge_provider=args.judge_provider, judge_model=args.judge_model,
         mock_offline=args.offline
     ))

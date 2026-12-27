@@ -1,7 +1,7 @@
 # AI Startup Co-Founder Team - Evaluation Benchmark Report
 
 > [!NOTE]
-> **Superseded Benchmark**: This legacy mock report has been superseded by the empirical multi-mode ablation benchmark in [`eval/results/ABLATION.md`](../eval/results/ABLATION.md). The active benchmark suite evaluates Single Agent (6.48), Multi-Agent No Debate (7.80), and Multi-Agent Debate (8.60) with cross-family model evaluation (`google/gemini-2.0-flash` judge) and blinded human review in [`eval/results/human_evaluation_summary.json`](../eval/results/human_evaluation_summary.json).
+> Historical mock data only. The [three-mode example](results/ABLATION.md) is also simulated.
 
 **Date:** 2026-10-21 13:09 UTC (Legacy)  
 **Model:** `ollama:qwen3:4b`  
@@ -10,26 +10,7 @@
 
 ---
 
-## Executive Summary: Debate vs. Non-Debate Protocol
-
-| Metric | With Peer Debate (2 Rounds) | Without Debate (Linear Flow) | Delta | Impact |
-| :--- | :---: | :---: | :---: | :---: |
-| **Avg. CEO Rubric Score** | **8.35 / 10.0** | 7.55 / 10.0 | **+0.80 (10.6%)** | 🟢 Higher Quality & Consistency |
-| **Schema Validity Rate** | **100.0%** | 100.0% | 0.0% | 🟢 100% Pydantic Compliant |
-| **Citation Validity Rate** | **100.0%** | 100.0% | 0.0% | 🟢 Every TAM/SAM Source Backed |
-| **Avg. Latency (s)** | 12.4s | 6.8s | +5.6s | 🟡 ~1.8x Execution Time for Critique |
-| **Avg. Cost ($ USD)** | $0.0000 | $0.0000 | +$0.0000 | 🟢 Free with Local Ollama ($0.00) |
-
----
-
-## Key Findings
-1. **Peer Debate elevates deliverable quality:** Critique and rebuttal loops between Analyst, PM, and Architect consistently raised average CEO scores from **7.55** to **8.35**.
-2. **Schema & Citation Rigor:** Both pipelines maintain 100% valid JSON conforming to strict Pydantic models.
-3. **Local Ollama Zero-Cost Economics:** When running locally with `qwen3:4b` or `qwen2.5-coder`, the debate protocol incurs **$0.00** API expenditure.
-
----
-
-## Per-Idea Benchmark Results
+## Simulated per-idea results
 
 ### With Debate Protocol
 | ID | Title | CEO Score | Latency | Tokens | Cost ($) |

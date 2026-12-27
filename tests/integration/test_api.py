@@ -119,6 +119,7 @@ def test_websocket_connection(client):
     with client.websocket_connect(f"/ws/runs/{run_id}") as websocket:
         # Send a ping message from client
         websocket.send_text("ping")
+        assert websocket.receive_json()["type"] == "pong"
 
 
 def test_export_clean_production_filename(client):
@@ -132,6 +133,7 @@ def test_export_clean_production_filename(client):
     # Test PDF export
     resp_pdf = client.get(f"/api/v1/runs/{run_id}/export?format=pdf")
     assert resp_pdf.status_code == 200
+    assert resp_pdf.headers["x-run-status"] == "queued"
     assert resp_pdf.headers["content-type"] == "application/pdf"
     disposition = resp_pdf.headers.get("content-disposition", "")
     assert "attachment" in disposition
@@ -194,4 +196,113 @@ def test_get_run_data_json_header(client):
     assert "inline" in disposition
     assert ".json" in disposition
     assert "Smart_Inventory" in disposition
+
+
+def test_websocket_rejects_invalid_run_id_chars(client):
+    """Verify WebSocket rejects unsafe run_id characters while allowing valid IDs."""
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with client.websocket_connect("/ws/runs/invalid!run$id"):
+            pass
+    assert exc_info.value.code == 4000
+
+
+@pytest.mark.asyncio
+async def test_persist_completion_syncs_verification_and_telemetry(client):
+    """Verify final persistence maps workflow 'verification' -> 'fact_check' and 'telemetry' for UI retrieval."""
+    from unittest.mock import AsyncMock
+    from backend.app.worker import _persist_and_broadcast_run_completion
+
+    create_resp = client.post(
+        "/api/v1/runs",
+        json={"idea": "AI Compliance Auditor for SaaS Teams"}
+    )
+    run_id = create_resp.json()["run_id"]
+
+    final_state = {
+        "run_id": run_id,
+        "idea": "AI Compliance Auditor for SaaS Teams",
+        "status": "needs_review",
+        "market": {"tam": {"value": "$5B"}, "sam": {"value": "$1B"}, "som": {"value": "$50M"}, "competitors": [], "trends": [], "risks": [], "sources": []},
+        "prd": None,
+        "architecture": None,
+        "pitch": None,
+        "scores": {"market": [8.4]},
+        "debate_log": [{"round": 1, "from_agent": "Tech Architect", "to_agent": "PM", "content": {"verdict": "Scoped"}}],
+        "verification": {
+            "verified_count": 2,
+            "assumption_count": 1,
+            "unverified_count": 0,
+            "flagged_claims": [],
+            "audit_records": [{"claim": "TAM", "value": "$5B", "source": "https://example.org", "status": "VERIFIED SOURCE", "date": "2026-11-12"}]
+        },
+        "telemetry": {
+            "latency_sec": 12.5,
+            "tokens": {"prompt": 100, "completion": 50, "total": 150},
+            "cost_usd": 0.0025,
+            "retries": 0,
+            "schema_repairs": 0,
+            "fallback_count": 0
+        },
+        "token_usage": {"total": 150}
+    }
+
+    broadcaster = AsyncMock()
+    await _persist_and_broadcast_run_completion(run_id, final_state, {"score_threshold": 7.0}, broadcaster)
+
+    get_resp = client.get(f"/api/v1/runs/{run_id}")
+    assert get_resp.status_code == 200
+    data = get_resp.json()
+    assert data["status"] == "needs_review"
+    assert data["fact_check"]["verified_count"] == 2
+    assert data["telemetry"]["latency_sec"] == 12.5
+    assert data["total_tokens"] == 150
+
+    debate_resp = client.get(f"/api/v1/runs/{run_id}/debate")
+    assert debate_resp.status_code == 200
+    assert len(debate_resp.json()["messages"]) == 1
+
+
+def test_rejected_review_has_distinct_reason_and_cancel_is_idempotent(client, monkeypatch):
+    from backend.app.api.routes import _RUNS_MEM_STORE
+    from backend.app.core.config import settings
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", False)
+
+    key = client.post("/api/v1/runs", json={"idea": "Simple test review idea"}).json()["run_id"]
+    _RUNS_MEM_STORE[key]["status"] = "awaiting_approval"
+    url = f"/api/v1/runs/{key}"
+    with client.websocket_connect(f"/ws/runs/{key}") as socket:
+        response = client.post(url + "/resume", json={"approved": False})
+        assert response.json()["status"] == "cancelled"
+        event = socket.receive_json()
+        assert event["type"] == "run_cancelled"
+        assert event["cancel_reason"] == "review_rejected"
+        assert client.post(url + "/cancel").status_code == 200
+        socket.send_text("ping")
+        assert socket.receive_json()["type"] == "pong"
+    detail = client.get(url).json()
+    assert detail["completed_at"] and detail["status"] == "cancelled"
+    assert detail["telemetry"]["cancel_reason"] == "review_rejected"
+    assert client.post("/api/v1/runs/missing/cancel").status_code == 404
+
+
+def test_readiness_separates_configuration_from_availability(client):
+    import httpx
+    from backend.app.core.config import settings
+
+    with patch.object(settings, "OPENAI_API_KEY", "private-value"), patch.object(
+        httpx.AsyncClient, "get", side_effect=httpx.ConnectTimeout("")
+    ):
+        info = client.get("/api/v1/health").json()
+        assert "openai" in info["providers_configured"]
+        assert not info["ollama_reachable"] and not info["providers_ready"]
+        assert "private-value" not in str(info)
+    for models in ([], [{"name": "dummy"}]):
+        response = httpx.Response(200, request=httpx.Request("GET", "http://localhost"),
+                                  json={"models": models})
+        with patch.object(httpx.AsyncClient, "get", return_value=response):
+            info = client.get("/health").json()
+            assert info["ollama_reachable"]
+            assert ("ollama" in info["providers_ready"]) == bool(models)
 
