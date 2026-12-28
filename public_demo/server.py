@@ -76,11 +76,19 @@ def infer(model,payload):
                      headers={"Authorization":"Bearer "+TOKEN},json=payload,timeout=32)
         r.raise_for_status()
         return r.json()["result"]
-    except Exception:
+    except Exception as exc:
+        print("Inference failure",model,type(exc).__name__,getattr(getattr(exc,"response",None),"status_code",0),flush=True)
         raise HTTPException(503,"Inference unavailable or quota exhausted. Try later.")
 def generate(system,user,limit=360):
-    result=infer(MODEL,{"messages":[{"role":"system","content":system},{"role":"user","content":user}],"max_tokens":limit,"temperature":0.15})
-    answer=result.get("response","").strip()
+    payload={"messages":[{"role":"system","content":system},{"role":"user","content":user}],"max_tokens":limit,"temperature":0.15}
+    for model in [MODEL,"@cf/meta/llama-3.1-8b-instruct"]:
+        try:
+            result=infer(model,payload)
+            answer=(result.get("response") or "").strip()
+            if answer:return answer
+        except HTTPException:
+            if model!=MODEL:raise
+    answer=""
     if not answer: raise HTTPException(503,"Model returned no text.")
     return answer
 from langgraph.graph import StateGraph, START, END
@@ -141,8 +149,10 @@ def events(q):
             for step in result.values():
                 yield json.dumps({"note":step["notes"][-1],"elapsed":round(time.monotonic()-start,2)})+"\n"
         yield '{"done":true}\n'
-    except Exception:
-        yield json.dumps({"error":"Generation stopped. Check the provider allowance or try a shorter idea."})+"\n"
+    except Exception as exc:
+        import traceback
+        print("Generation failed",type(exc).__name__,[(s.name,s.lineno) for s in traceback.extract_tb(exc.__traceback__)],flush=True)
+        yield json.dumps({"error":exc.detail if isinstance(exc,HTTPException) else "The workflow stopped. Open the sample report or retry shortly."})+"\n"
     finally:
         slot.release()
 @app.post("/api/research")
