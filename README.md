@@ -6,6 +6,10 @@
 
 [Try Startup Studio](https://satyam-startup-studio.vercel.app/) · [Local setup](#run-locally-with-inference) · [Architecture](#how-a-run-works) · [Validation](docs/VALIDATION.md) · [Roadmap](plan.md) · [Contributing](CONTRIBUTING.md)
 
+**Try the sample report** to explore all five roles without using a generation. Change customer count and churn in Financials, then export the report as Markdown or a PowerPoint deck. The hosted demo runs a smaller workflow than the local application.
+
+![Hosted Startup Studio workspace](docs/guest-workspace.jpg)
+
 
 ![Startup planning workspace from the local React build](docs/workspace.jpg)
 
