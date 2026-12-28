@@ -84,13 +84,14 @@ def generate(system,user,limit=360):
     for model in [MODEL,"@cf/meta/llama-3.1-8b-instruct"]:
         try:
             result=infer(model,payload)
-            answer=(result.get("response") or "").strip()
+            value=result.get("response",result) if isinstance(result,dict) else result
+            if isinstance(value,dict):
+                value=next((v for v in value.values() if isinstance(v,list) and v and isinstance(v[0],dict) and "title" in v[0]),[value] if "title" in value else [{"title":str(k),"detail":str(v)} for k,v in value.items()])
+            answer=value.strip() if isinstance(value,str) else json.dumps(value,ensure_ascii=False) if value else ""
             if answer:return answer
         except HTTPException:
             if model!=MODEL:raise
-    answer=""
-    if not answer: raise HTTPException(503,"Model returned no text.")
-    return answer
+    raise HTTPException(503,"Model returned no text.")
 from langgraph.graph import StateGraph, START, END
 from typing import TypedDict
 from fastapi.responses import StreamingResponse
